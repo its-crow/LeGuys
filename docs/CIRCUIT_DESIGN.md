@@ -1,0 +1,63 @@
+# Le Guys Circuit — Gameplay Design
+
+## Core fantasy
+
+Le Guys is a fictional, state-sanctioned Leonida road-racing circuit. Events feel organized and public: racers meet at an official paddock, qualify, receive a grid position, and race on a route prepared with barricades, cones, police vehicles, emergency crews, marshals, and fans behind safe barriers.
+
+## Event flow
+
+1. **Meet at the Port Gellhorn Raceway paddock.** Players arrive, park, inspect cars, review the event, pay the buy-in, and enter the session. The paddock is the social hub and the race staging area.
+2. **Choose a class and car.** Support a supplied garage of roughly 30 curated vehicles and Bring Your Own Car. Class eligibility is based on the car and installed performance parts; each event advertises its permitted classes.
+3. **Qualifying heats at Leonida Raceway.** Short heats determine eligibility and grid position. Players who finish cleanly and meet event requirements qualify. Best valid time sets the starting order; tie-breaks use the next-best time.
+4. **Parade / transit to the course start.** After qualifying, racers follow an escorted route or event convoy to the highway start. The long course is not accidentally started while driving to the line.
+5. **Grid and green flag.** Vehicles line up in qualified order. The event starts only after the grid is ready and the countdown finishes.
+6. **Race and pit stops.** Checkpoints confirm the course, display standings, and manage route segments. Players may pit for repair, fuel, and tire changes. NPC teams use the same pit rules.
+7. **Finish, results, and championship points.** Show race order, times, penalties, pit time, and points. Persist circuit standings between events.
+
+## The Le Guys Endurance Grand Prix
+
+The season-ending event is the Le Mans-style endurance race across Leonida. Target distance is approximately 30 miles for the first event, with later variants possible. The route can switch between pavement, dirt, and sand, making tire choice and pit timing strategic. A long race should include a small number of planned service zones and optional tactical stops.
+
+## Course safety and presentation
+
+Every route is a prepared event corridor:
+
+- Cones and barricades define the racing lane and block unsafe turns or cross traffic where supported.
+- Police vehicles, patrol units, and marked event vehicles identify the course edges and intersections.
+- Ambulances and recovery crews are staged near higher-risk sections and pit areas.
+- Marshals and spectators are placed behind barriers at selected corners, straights, and viewing zones.
+- Route assets are authored per course segment, with a fallback route that avoids intersections the mod cannot safely control.
+
+The event should clearly communicate where racers drive and where fans stand. Crowd placement and traffic clearing must be tested in game; if a segment cannot be made safe, the route should be changed rather than filling an unsafe roadside with fans.
+
+## Competition rules
+
+- **Entry buy-in:** paid before qualifying. The event listing shows the amount and prize payout. A finished event distributes the purse; DNFs lose the buy-in unless an event rule says otherwise.
+- **Qualification:** event configuration sets the minimum finish requirement and number of grid places. A player can qualify through a valid finish; standings affect entry priority or seeded positions where the event allows it.
+- **Grid position:** qualifying times set the grid. Persistent records keep best lap / heat time, event results, and season points.
+- **Standings:** award points for finishing position, with optional small bonuses for pole position and clean racing. Avoid rewarding reckless contact.
+- **Penalties:** missed checkpoints, wrong-way driving, and deliberate shortcutting invalidate a run or add time. Keep the first prototype's penalties simple and visible.
+
+## Vehicle classes and endurance simulation
+
+Classes are event-defined Forza-style bands. The car roster should be curated to keep each class competitive, then BYOC entries can be accepted only when they fit the class rule. Vehicle identity is based on a stable model plus class/upgrade rating where available.
+
+For endurance events, model fuel, tire condition, collision damage, and intake wear for the player and NPC competitors. Wear rates should depend on distance and driving, not wall-clock time alone. Surface changes influence grip and tire wear. Pit stops consume race time and let a racer choose service; NPC teams make decisions from the same state and rules.
+
+## First playable milestones
+
+1. **Race-loop prototype:** start only at the designated start, vehicle requirement, countdown, ordered checkpoints, wrong-way / missed-checkpoint feedback, timer, and finish result.
+2. **Paddock and qualifying:** Port Gellhorn meet-up, sign-up/buy-in flow, car/class choice, qualifying heats, and grid order.
+3. **Circuit persistence:** event history, rankings, points, and saved best times.
+4. **Sanctioned route dressing:** course-specific cones/barriers, police and emergency assets, marshal/fan zones, and safe-route checks.
+5. **Endurance event:** long Leonida route, wear, service zones, tire changes, and NPC pit strategy.
+6. **Season finale:** championship eligibility, grid seeding, and Le Guys Le Mans event.
+
+## Open tuning decisions
+
+- Buy-in and purse sizes by event/class.
+- Whether players can retry qualifying and whether the best of multiple heats counts.
+- Number of entrants and how many qualify for the final.
+- Championship scoring and whether DNFs earn points.
+- Whether Le Mans is one long solo session or a multi-stage event with driver swaps (the first version can stay single-player).
+- Specific Port Gellhorn Raceway parking/staging spot and the first highway route, selected after route testing in the game.
