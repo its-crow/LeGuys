@@ -39,6 +39,16 @@ The event should clearly communicate where racers drive and where fans stand. Cr
 - **Standings:** award points for finishing position, with optional small bonuses for pole position and clean racing. Avoid rewarding reckless contact.
 - **Penalties:** missed checkpoints, wrong-way driving, and deliberate shortcutting invalidate a run or add time. Keep the first prototype's penalties simple and visible.
 
+## Buy-in, prize money, and standings
+
+- **Buy-in is paid once when signing up**, before the four qualifying heats. It covers the full event; qualifying does not charge again.
+- Put the buy-in, guaranteed purse, and payout split on the event board before the player enters. Use a guaranteed prize pool rather than making the payout depend only on NPC participation.
+- The Le Mans purse pays the top finishers, with a substantial winner's share and meaningful payouts through the top five. The exact cash values stay configurable until we tune against the game's economy.
+- Keep a small, clearly disclosed share of each entry for event operations and championship awards. Show the actual payout before accepting the entry fee.
+- Championship points use a simple top-ten scale: **25, 18, 15, 12, 10, 8, 6, 4, 2, 1**. Other classified finishers receive no points; DNFs and disqualifications receive zero.
+- Qualifying only sets eligibility and Le Mans grid order; it does not award season points. This avoids making the four heats an accidental points farm.
+- A clean-race bonus can be added later, but contact should not be rewarded. Store event results and points so standings can be reviewed at the paddock.
+
 ## Vehicle classes and endurance simulation
 
 Classes are event-defined Forza-style bands. The car roster should be curated to keep each class competitive, then BYOC entries can be accepted only when they fit the class rule. Vehicle identity is based on a stable model plus class/upgrade rating where available.
@@ -56,7 +66,7 @@ For endurance events, model fuel, tire condition, collision damage, and intake w
 
 ## Open tuning decisions
 
-- Buy-in and purse sizes by event/class.
+- Exact buy-in and cash purse amounts by event/class.
 - Whether a DNF or disqualification receives a recorded time or is simply marked out of qualifying.
 - Whether eliminated drivers can enter a consolation race or must wait for the next circuit event.
 - Championship scoring and whether DNFs earn points.
