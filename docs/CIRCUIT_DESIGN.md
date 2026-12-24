@@ -8,8 +8,8 @@ Le Guys is a fictional, state-sanctioned Leonida road-racing circuit. Events fee
 
 1. **Meet at the Port Gellhorn Raceway paddock.** Players arrive, park, inspect cars, review the event, pay the buy-in, and enter the session. The paddock is the social hub and the race staging area.
 2. **Choose a class and car.** Support a supplied garage of roughly 30 curated vehicles and Bring Your Own Car. Class eligibility is based on the car and installed performance parts; each event advertises its permitted classes.
-3. **Elimination qualifying at Leonida Raceway.** Entrants are divided into heats. Each heat is a race, not a time trial. Finish position decides who advances; each round cuts the field until 20 drivers remain for the Le Mans grid. Every driver races once per round they reach.
-4. **Set the Le Mans grid.** Drivers who survive the final qualifying round earn grid positions by their finishing order in that race. Earlier elimination rounds determine eligibility, not lap-time ranking. Save the heat bracket and results so players can see who advanced and how the grid was formed.
+3. **Qualifying heats at Leonida Raceway.** Forty entrants are split into four heats of ten. Each heat is a race. The first five finishers in each heat qualify, producing a 20-driver Le Mans field. Record each qualifier’s heat time; the 20 best times across the four heats set the final starting order. Every entrant races once.
+4. **Set the Le Mans grid.** Sort the 20 heat qualifiers by their qualifying heat times, fastest first. Save all four heat results and the final time-sorted grid so players can see who advanced and how each starting position was earned.
 5. **Parade / transit to the course start.** After qualifying, racers follow an escorted route or event convoy to the highway start. The long course is not accidentally started while driving to the line.
 6. **Grid and green flag.** Twenty vehicles line up in qualified order. The event starts only after the grid is ready and the countdown finishes.
 7. **Race and pit stops.** Checkpoints confirm the course, display standings, and manage route segments. Players may pit for repair, fuel, and tire changes. NPC teams use the same pit rules.
@@ -34,8 +34,8 @@ The event should clearly communicate where racers drive and where fans stand. Cr
 ## Competition rules
 
 - **Entry buy-in:** paid before qualifying. The event listing shows the amount and prize payout. A finished event distributes the purse; DNFs lose the buy-in unless an event rule says otherwise.
-- **Qualification:** configurable heat sizes and advancement counts reduce the field to exactly 20 Le Mans starters. Heat results decide advancement by finish position. A DNF or disqualification does not advance.
-- **Grid position:** the finishing order of the final qualifying heat sets the 20-car grid. Persist heat brackets, race results, penalties, event results, and season points.
+- **Qualification:** four heats of ten entrants each; the first five finishers in each heat advance. A DNF or disqualification does not advance. The best recorded heat times among the 20 qualifiers set the Le Mans starting positions.
+- **Grid position:** sort the 20 advancing drivers by their qualifying heat times. Persist heat assignments, finishing order, times, penalties, event results, and season points.
 - **Standings:** award points for finishing position, with optional small bonuses for pole position and clean racing. Avoid rewarding reckless contact.
 - **Penalties:** missed checkpoints, wrong-way driving, and deliberate shortcutting invalidate a run or add time. Keep the first prototype's penalties simple and visible.
 
@@ -48,7 +48,7 @@ For endurance events, model fuel, tire condition, collision damage, and intake w
 ## First playable milestones
 
 1. **Race-loop prototype:** start only at the designated start, vehicle requirement, countdown, ordered checkpoints, wrong-way / missed-checkpoint feedback, timer, and finish result.
-2. **Paddock and elimination qualifying:** Port Gellhorn meet-up, sign-up/buy-in flow, car/class choice, heat brackets, elimination races, and the 20-driver final grid.
+2. **Paddock and qualifying:** Port Gellhorn meet-up, sign-up/buy-in flow, car/class choice, four ten-driver heats, five qualifiers per heat, and time-sorted 20-driver final grid.
 3. **Circuit persistence:** event history, standings, points, heat brackets, and saved race results.
 4. **Sanctioned route dressing:** course-specific cones/barriers, police and emergency assets, marshal/fan zones, and safe-route checks.
 5. **Endurance event:** long Leonida route, wear, service zones, tire changes, and NPC pit strategy.
@@ -57,7 +57,7 @@ For endurance events, model fuel, tire condition, collision damage, and intake w
 ## Open tuning decisions
 
 - Buy-in and purse sizes by event/class.
-- Heat size and advancement rule for each qualifying round.
+- Whether a DNF or disqualification receives a recorded time or is simply marked out of qualifying.
 - Whether eliminated drivers can enter a consolation race or must wait for the next circuit event.
 - Championship scoring and whether DNFs earn points.
 - Whether Le Mans is one long solo session or a multi-stage event with driver swaps (the first version can stay single-player).
