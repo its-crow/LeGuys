@@ -29,7 +29,7 @@ Every route is a prepared event corridor:
 - Marshals and spectators are placed behind barriers at selected corners, straights, and viewing zones.
 - Route assets are authored per course segment, with a fallback route that avoids intersections the mod cannot safely control.
 
-The event should clearly communicate where racers drive and where fans stand. Crowd placement and traffic clearing must be tested in game; if a segment cannot be made safe, the route should be changed rather than filling an unsafe roadside with fans.
+When a race is activated, Le Guys should clear ordinary traffic from the configured course corridor and protect the racing route at intersections where the runtime permits. Traffic suppression is scoped to the event and must be released on finish, cancellation, player death, script reload, or detected failure. The mod should restore normal traffic after the event and avoid leaving the world in a modified state. Police, barriers, and emergency props are event assets with explicit cleanup.\n\nThe event should clearly communicate where racers drive and where fans stand. Crowd placement and traffic clearing must be tested in game; if a segment cannot be made safe, the route should be changed rather than filling an unsafe roadside with fans.
 
 ## Competition rules
 
@@ -48,6 +48,17 @@ The event should clearly communicate where racers drive and where fans stand. Cr
 - Championship points use a simple top-ten scale: **25, 18, 15, 12, 10, 8, 6, 4, 2, 1**. Other classified finishers receive no points; DNFs and disqualifications receive zero.
 - Qualifying only sets eligibility and Le Mans grid order; it does not award season points. This avoids making the four heats an accidental points farm.
 - A clean-race bonus can be added later, but contact should not be rewarded. Store event results and points so standings can be reviewed at the paddock.
+
+## Install, update, repair, and uninstall
+
+The GUI installer is part of the product, not an optional helper. It detects LMB and LarpCity separately, lets the player choose an installation, verifies the selected game/runtime combination, and previews the exact files that will change.
+
+- Install only Le Guys files into the selected runtime's supported mod location. Never replace game data, runtime files, or unrelated mods.
+- Record every installed file, its hash, and any pre-existing file backed up by Le Guys in a versioned manifest under the Le Guys data folder.
+- Updates replace only files listed in the Le Guys manifest. Keep a recoverable backup of the prior Le Guys version until the update completes.
+- Repair checks installed files against the manifest and restores missing or damaged Le Guys files.
+- Uninstall removes only Le Guys-owned files. If a file has changed since Le Guys installed it, preserve it and explain the conflict rather than deleting it. Restore a backed-up original only when the Le Guys replacement is still the file at that path.
+- Provide a clear success/failure summary and keep logs for troubleshooting. Installer and mod updates should be separate from game/runtime updates.
 
 ## Runtime and repack compatibility\n\nThe mod targets the user's GTA VI game build through supported LMB or LarpCity runtimes. A repack label alone does not establish compatibility. The installer must identify the game executable/build and selected runtime, check the expected native mod-loading path, show the detected versions, and stop with a clear explanation if they do not match a supported combination. It must not overwrite runtime files or game data.\n\nLMB and LarpCity are separate install targets and require separate compatibility checks. Package only Le Guys files; do not bundle game files or runtime binaries. Keep install backups and a manifest so update, repair, and uninstall affect only files installed by Le Guys.\n\n## Vehicle classes and endurance simulation
 
