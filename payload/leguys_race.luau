@@ -1,0 +1,227 @@
+-- Le Guys route recorder and checkpoint race prototype.
+-- VISE Luau mod for GTA VI build 1.0.2.1.
+-- Controls: J records a checkpoint at the current vehicle position.
+--           K starts the recorded checkpoint route.
+--           L clears the recorded route (confirmation required in menu).
+--
+-- Route points are stored as independent keys so the route can be edited and
+-- recovered without relying on filesystem access from the script sandbox.
+
+local Vehicle = require("vehicle_helpers")
+
+local STORE_PREFIX = "leguys.route.v1."
+local RACE_PREFIX = "leguys.race.v1."
+local CHECKPOINT_RADIUS_M = 24.0
+local MAX_CHECKPOINTS = 128
+
+local route_count = math.floor(tonumber(vise.storage.get(STORE_PREFIX .. "count")) or 0)
+route_count = math.max(0, math.min(MAX_CHECKPOINTS, route_count))
+local race_state = "READY"
+local next_checkpoint = 1
+local race_time = 0.0
+local last_result = tonumber(vise.storage.get(RACE_PREFIX .. "last_time")) or 0.0
+local best_result = tonumber(vise.storage.get(RACE_PREFIX .. "best_time")) or 0.0
+local status_text = "J: record route point | K: start route"
+local show_hud = true
+
+local function finite(n: number): boolean
+    return n == n and n > -10000000.0 and n < 10000000.0
+end
+
+local function parse_point(i: number): (boolean, number, number, number)
+    local raw = vise.storage.get(STORE_PREFIX .. tostring(i))
+    if type(raw) ~= "string" then
+        return false, 0.0, 0.0, 0.0
+    end
+    local x, y, z = string.match(raw, "^([^,]+),([^,]+),([^,]+)$")
+    local nx, ny, nz = tonumber(x), tonumber(y), tonumber(z)
+    if nx == nil or ny == nil or nz == nil or not finite(nx) or not finite(ny) or not finite(nz) then
+        return false, 0.0, 0.0, 0.0
+    end
+    return true, nx, ny, nz
+end
+
+local function save_point(i: number, x: number, y: number, z: number)
+    vise.storage.set(STORE_PREFIX .. tostring(i), string.format("%.3f,%.3f,%.3f", x, y, z))
+end
+
+local function record_checkpoint()
+    if race_state ~= "READY" then
+        status_text = "Finish or cancel the active race before editing the route."
+        return
+    end
+    local veh = Vehicle.current_vehicle()
+    if veh == nil then
+        status_text = "Get in the race car to record a checkpoint."
+        return
+    end
+    local ok, x, y, z = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
+    if not ok or not finite(x) or not finite(y) or not finite(z) then
+        status_text = "Could not read vehicle position."
+        return
+    end
+    if route_count >= MAX_CHECKPOINTS then
+        status_text = "Route is full (128 checkpoints)."
+        return
+    end
+    route_count += 1
+    save_point(route_count, x, y, z)
+    vise.storage.set(STORE_PREFIX .. "count", route_count)
+    status_text = string.format("Checkpoint %d recorded. Drive to the next route point and press J.", route_count)
+    vise.log(string.format("LeGuys: recorded checkpoint %d at %.1f, %.1f, %.1f", route_count, x, y, z))
+end
+
+local function clear_route()
+    if race_state ~= "READY" then
+        status_text = "Finish or cancel the active race before clearing the route."
+        return
+    end
+    for i = 1, route_count do
+        vise.storage.set(STORE_PREFIX .. tostring(i), "")
+    end
+    route_count = 0
+    vise.storage.set(STORE_PREFIX .. "count", 0)
+    status_text = "Route cleared."
+    vise.log("LeGuys: route cleared")
+end
+
+local function start_race()
+    if race_state ~= "READY" then
+        status_text = "A race is already active."
+        return
+    end
+    if route_count < 2 then
+        status_text = "Record at least two route points first."
+        return
+    end
+    for i = 1, route_count do
+        local ok = parse_point(i)
+        if not ok then
+            status_text = string.format("Route checkpoint %d is missing or damaged.", i)
+            return
+        end
+    end
+    race_state = "RACING"
+    next_checkpoint = 1
+    race_time = 0.0
+    status_text = "Race started. Drive through checkpoint 1."
+    vise.log(string.format("LeGuys: race started with %d checkpoints", route_count))
+end
+
+local function cancel_race()
+    if race_state == "RACING" then
+        race_state = "READY"
+        status_text = "Race cancelled."
+        vise.log("LeGuys: race cancelled")
+    end
+end
+
+local function finish_race()
+    race_state = "READY"
+    last_result = race_time
+    if best_result <= 0.0 or race_time < best_result then
+        best_result = race_time
+        vise.storage.set(RACE_PREFIX .. "best_time", best_result)
+    end
+    vise.storage.set(RACE_PREFIX .. "last_time", last_result)
+    status_text = string.format("FINISH! Time %.2f sec | Best %.2f sec", last_result, best_result)
+    vise.log(string.format("LeGuys: finish time %.3f sec", race_time))
+end
+
+local function distance_sq(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number
+    local dx, dy, dz = ax - bx, ay - by, az - bz
+    return dx * dx + dy * dy + dz * dz
+end
+
+vise.on_tick(function(dt: number)
+    if vise.input.just_pressed("J") then
+        record_checkpoint()
+    end
+    if vise.input.just_pressed("K") then
+        start_race()
+    end
+    if vise.input.just_pressed("L") and vise.input.is_down("SHIFT") then
+        clear_route()
+    end
+    if vise.input.just_pressed("K") and vise.input.is_down("SHIFT") then
+        cancel_race()
+    end
+
+    if race_state ~= "RACING" then
+        return
+    end
+
+    local veh = Vehicle.current_vehicle()
+    if veh == nil then
+        status_text = "Race paused: enter a vehicle or press Shift+K to cancel."
+        return
+    end
+
+    race_time += math.max(0.0, math.min(dt, 0.25))
+    local ok, x, y, z = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
+    if not ok then
+        status_text = "Race paused: position unavailable."
+        return
+    end
+
+    local valid, cx, cy, cz = parse_point(next_checkpoint)
+    if not valid then
+        status_text = "Route data error. Press Shift+K to cancel."
+        return
+    end
+
+    if distance_sq(x, y, z, cx, cy, cz) <= CHECKPOINT_RADIUS_M * CHECKPOINT_RADIUS_M then
+        next_checkpoint += 1
+        if next_checkpoint > route_count then
+            finish_race()
+        else
+            status_text = string.format("Checkpoint %d/%d", next_checkpoint - 1, route_count)
+        end
+    end
+end)
+
+vise.ui.on_hud(function()
+    if not show_hud then
+        return
+    end
+    local label = status_text
+    if race_state == "RACING" then
+        label = string.format("LE GUYS  |  CP %d/%d  |  %.2f s", next_checkpoint, route_count, race_time)
+    end
+    vise.ui.draw_rect(22, 28, 470, 58, 0.04, 0.06, 0.10, 0.82, 6.0)
+    vise.ui.draw_text(36, 37, "LE GUYS  •  ROUTE PROTOTYPE", 0.25, 0.90, 0.72, 1.0)
+    vise.ui.draw_text(36, 58, label, 0.95, 0.97, 1.0, 1.0)
+end)
+
+vise.ui.on_menu(function()
+    vise.ui.window("Le Guys — Race Control", function()
+        vise.ui.text("Route points: " .. tostring(route_count) .. " / " .. tostring(MAX_CHECKPOINTS))
+        vise.ui.text("Last: " .. string.format("%.2f sec", last_result) .. "  |  Best: " .. string.format("%.2f sec", best_result))
+        vise.ui.separator()
+        if vise.ui.button("Record checkpoint (J)") then
+            record_checkpoint()
+        end
+        if vise.ui.button("Start checkpoint race (K)") then
+            start_race()
+        end
+        if vise.ui.button("Cancel race (Shift+K)") then
+            cancel_race()
+        end
+        if vise.ui.button("Clear route (Shift+L)") then
+            clear_route()
+        end
+        local next_show, changed = vise.ui.checkbox("Show race HUD", show_hud)
+        if changed then
+            show_hud = next_show
+        end
+        vise.ui.text(status_text)
+    end, { x = 36, y = 100, w = 430, h = 190 })
+end)
+
+vise.on_unload(function()
+    if race_state == "RACING" then
+        vise.log("LeGuys: script unloaded during race; runtime state discarded")
+    end
+end)
+
+vise.log("LeGuys: route recorder/checkpoint timer loaded")
