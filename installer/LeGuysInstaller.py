@@ -185,7 +185,15 @@ class Installer(tk.Tk):
                 old_backup = previous_manifest.get("backup")
                 if old_backup and Path(old_backup).is_file():
                     backup = Path(old_backup)
-            except (OSError, ValueError):
+                previous_target = Path(previous_manifest.get("installed_file", ""))
+                previous_hash = previous_manifest.get("installed_sha256")
+                if previous_target == exe.parent / MOD_RELATIVE and previous_target.is_file() and previous_hash and sha256(previous_target) != previous_hash:
+                    messagebox.showerror(
+                        "Le Guys file changed",
+                        "The installed Le Guys file was edited after installation. I won't overwrite it. Uninstall this copy first or restore its original Le Guys file, then try the update again.",
+                    )
+                    return
+            except (OSError, ValueError, TypeError):
                 messagebox.showerror("Install record damaged", "The existing Le Guys install record cannot be read. Nothing was changed.")
                 return
 
@@ -238,7 +246,18 @@ class Installer(tk.Tk):
             return
 
         if not target.is_file():
-            messagebox.showwarning("Le Guys file missing", "The recorded Le Guys file is already missing. I will remove only the install record.")
+            backup = Path(backup_text) if backup_text else None
+            if backup and backup.is_file():
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(backup, target)
+                except OSError as exc:
+                    messagebox.showerror("Restore failed", f"The Le Guys file is missing and its backup could not be restored:\\n{exc}\\n\\nThe install record and backup were kept.")
+                    return
+                record_path.unlink(missing_ok=True)
+                messagebox.showinfo("Original restored", "The Le Guys file was already missing. Its backed-up original was restored.")
+                return
+            messagebox.showwarning("Le Guys file missing", "The Le Guys file is already missing and there was no original file to restore. I will remove only the install record.")
             record_path.unlink(missing_ok=True)
             return
         if not messagebox.askyesno("Confirm uninstall", f"Remove Le Guys from:\n{target}\n\nAny original file backed up by the installer will be restored. Continue?"):
