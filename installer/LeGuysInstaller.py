@@ -69,7 +69,17 @@ def find_vise(runner_dir: Path) -> tuple[bool, str]:
 
 def detect_target(exe: Path) -> str:
     folder_text = str(exe.parent).casefold()
-    if "larp-more-better" in folder_text or (exe.parent.parent / "larp-launcher.exe").exists():
+    version_file = exe.parent / "installed-version.txt"
+    if version_file.is_file():
+        try:
+            version = version_file.read_text(encoding="utf-8", errors="ignore").strip()
+        except OSError:
+            version = ""
+        if version == "0.9.1":
+            return "LMB 0.9.1 (Americas Launcher layout)"
+        if version:
+            return f"LMB {version}"
+    if "larp-more-better" in folder_text or (exe.parent / "larp-launcher.exe").exists() or (exe.parent.parent / "larp-launcher.exe").exists():
         return "LMB"
     if "larpcity" in folder_text or "cnf-larp" in folder_text or (exe.parent.parent / "series-x.cmd").exists():
         return "LarpCity / CNF-Larp"
@@ -146,7 +156,7 @@ class Installer(tk.Tk):
         runner_dir = exe.parent
         ok, detail = find_vise(runner_dir)
         self.target.set(detect_target(exe))
-        build_files = [runner_dir / "BUILD.txt", runner_dir / "version.json", runner_dir.parent / "BUILD.txt"]
+        build_files = [runner_dir / "BUILD.txt", runner_dir / "version.json", runner_dir / "installed-version.txt", runner_dir.parent / "BUILD.txt"]
         build_text = next((p.read_text(encoding="utf-8", errors="ignore") for p in build_files if p.is_file()), "")
         build_known = SUPPORTED_BUILD in build_text
         build_note = f"Game build {SUPPORTED_BUILD} identified." if build_known else f"Build not confirmed from nearby version files; expected game build {SUPPORTED_BUILD}."
@@ -165,12 +175,12 @@ class Installer(tk.Tk):
         target = detect_target(exe) if exe and exe.is_file() else self.target.get()
         if target == "LMB":
             steps = (
-                "For LMB:\n"
-                "1. Open larp-launcher.exe.\n"
-                "2. Open its Mods page and choose VISE.\n"
-                "3. Install or update VISE, leaving its Luau script loader enabled.\n"
-                "4. Launch the game once, close it, then return here and choose the same runner .exe again.\n\n"
-                "If your LMB build has no Mods → VISE entry, use the official VISE Runner Bundle instructions below."
+                "For LMB 0.9.1 from Americas Launcher:\n"
+                "1. Choose the actual larp.exe that Americas Launcher runs. In 0.9.1 Moonshot layouts this may be at the LMB install root, not inside bin.\n"
+                "2. Some 0.9.1 launcher installs put VISE in bin even though the runner is at the root. Le Guys checks only beside the selected runner because a misplaced copy will not load.\n"
+                "3. Download the official VISE Windows Runner Bundle, extract it, and run Install-VISE.cmd. When asked for the target, select the exact folder containing the larp.exe from step 1.\n"
+                "4. Launch that runner once, close the game, then select the same larp.exe here and click Check setup again.\n\n"
+                "For other LMB versions, Mods → VISE may install it. If this check still fails, use the standalone VISE installer above and target the selected runner folder."
             )
         else:
             steps = (
