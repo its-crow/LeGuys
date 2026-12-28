@@ -1,4 +1,4 @@
-name: Build installer
+name: Build Le Guys LMB packages
 
 on:
   workflow_dispatch:
@@ -6,10 +6,14 @@ on:
     paths:
       - installer/LeGuysInstaller.py
       - payload/leguys_race.luau
+      - distribution/**
       - .github/workflows/build-installer.yml
+  push:
+    tags:
+      - "v*"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows-installer:
@@ -27,9 +31,28 @@ jobs:
           --name LeGuys-Installer
           --add-data "payload/leguys_race.luau;payload"
           installer/LeGuysInstaller.py
-      - name: Upload installer artifact
+      - name: Build version-labeled packages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/package-081, dist/package-091 | Out-Null
+          Copy-Item dist/LeGuys-Installer.exe dist/package-081/LeGuys-Installer.exe
+          Copy-Item dist/LeGuys-Installer.exe dist/package-091/LeGuys-Installer.exe
+          Copy-Item distribution/LMB-0.8.1/README.txt dist/package-081/README.txt
+          Copy-Item distribution/LMB-0.9.1/README.txt dist/package-091/README.txt
+          Compress-Archive -Path dist/package-081/* -DestinationPath dist/LeGuys-LMB-0.8.1.zip -Force
+          Compress-Archive -Path dist/package-091/* -DestinationPath dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip -Force
+      - name: Upload download packages
         uses: actions/upload-artifact@v4
         with:
-          name: LeGuys-Installer-Windows
-          path: dist/LeGuys-Installer.exe
+          name: LeGuys-Windows-Installers
+          path: |
+            dist/LeGuys-LMB-0.8.1.zip
+            dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
           if-no-files-found: error
+      - name: Publish tagged release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/LeGuys-LMB-0.8.1.zip
+            dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
