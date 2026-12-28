@@ -69,7 +69,7 @@ def find_vise(runner_dir: Path) -> tuple[bool, str]:
 
 def detect_target(exe: Path) -> str:
     folder_text = str(exe.parent).casefold()
-    version_file = exe.parent / "installed-version.txt"
+    version_file = next((p for p in (exe.parent / "installed-version.txt", exe.parent.parent / "installed-version.txt") if p.is_file()), exe.parent / "installed-version.txt")
     if version_file.is_file():
         try:
             version = version_file.read_text(encoding="utf-8", errors="ignore").strip()
@@ -173,14 +173,21 @@ class Installer(tk.Tk):
     def _vise_help(self) -> None:
         exe = Path(self.runner.get().strip().strip('"')) if self.runner.get().strip() else None
         target = detect_target(exe) if exe and exe.is_file() else self.target.get()
-        if target.startswith("LMB"):
+        if target.startswith("LMB 0.9.1"):
             steps = (
                 "For LMB 0.9.1 from Americas Launcher:\n"
                 "1. Choose the actual larp.exe that Americas Launcher runs. In 0.9.1 Moonshot layouts this may be at the LMB install root, not inside bin.\n"
                 "2. Some 0.9.1 launcher installs put VISE in bin even though the runner is at the root. Le Guys checks only beside the selected runner because a misplaced copy will not load.\n"
-                "3. Download the official VISE Windows Runner Bundle, extract it, and run Install-VISE.cmd. When asked for the target, select the exact folder containing the larp.exe from step 1.\n"
-                "4. Launch that runner once, close the game, then select the same larp.exe here and click Check setup again.\n\n"
-                "For other LMB versions, Mods → VISE may install it. If this check still fails, use the standalone VISE installer above and target the selected runner folder."
+                "3. Use the official VISE Windows Runner Bundle and Install-VISE.cmd. Select the exact folder containing the larp.exe from step 1.\n"
+                "4. Launch that runner once, close the game, then select the same larp.exe here and click Check setup again."
+            )
+        elif target.startswith("LMB"):
+            steps = (
+                "For LMB 0.8.1:\\n"
+                "1. Select the larp.exe inside the LMB 0.8.1 install's bin folder.\\n"
+                "2. In the LMB launcher, open Mods → VISE and install/update VISE with its Luau script loader enabled.\\n"
+                "3. Launch that runner once, close the game, then select the same larp.exe here and click Check setup again.\\n"
+                "4. If the launcher does not install VISE, use the official VISE Windows Runner Bundle and target the folder containing that larp.exe."
             )
         else:
             steps = (
