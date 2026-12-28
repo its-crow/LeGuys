@@ -183,10 +183,10 @@ class Installer(tk.Tk):
             )
         elif target.startswith("LMB"):
             steps = (
-                "For LMB 0.8.1:\\n"
-                "1. Select the larp.exe inside the LMB 0.8.1 install's bin folder.\\n"
-                "2. In the LMB launcher, open Mods → VISE and install/update VISE with its Luau script loader enabled.\\n"
-                "3. Launch that runner once, close the game, then select the same larp.exe here and click Check setup again.\\n"
+                "For LMB 0.8.1:\n"
+                "1. Select the larp.exe inside the LMB 0.8.1 install's bin folder.\n"
+                "2. In the LMB launcher, open Mods → VISE and install/update VISE with its Luau script loader enabled.\n"
+                "3. Launch that runner once, close the game, then select the same larp.exe here and click Check setup again.\n"
                 "4. If the launcher does not install VISE, use the official VISE Windows Runner Bundle and target the folder containing that larp.exe."
             )
         else:
