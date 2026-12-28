@@ -3,14 +3,6 @@ name: Build Le Guys LMB packages
 on:
   workflow_dispatch:
   push:
-    paths:
-      - installer/LeGuysInstaller.py
-      - payload/leguys_race.luau
-      - distribution/**
-      - .github/workflows/build-installer.yml
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: write
