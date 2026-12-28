@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 import tempfile
+import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 import tkinter as tk
@@ -23,6 +24,7 @@ MANIFEST_DIR = STATE_DIR / "installs"
 MOD_RELATIVE = Path("scripts") / "leguys_race.luau"
 MOD_NAME = "leguys_race.luau"
 SUPPORTED_BUILD = "1.0.2.1"
+VISE_RELEASES_URL = "https://github.com/letilav0/VISE/releases/latest"
 
 
 def sha256(path: Path) -> str:
@@ -108,6 +110,7 @@ class Installer(tk.Tk):
         buttons = ttk.Frame(install)
         buttons.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Button(buttons, text="Check setup", command=self._check).pack(side="left")
+        ttk.Button(buttons, text="How to install VISE", command=self._vise_help).pack(side="left", padx=8)
         ttk.Button(buttons, text="Install / Update Le Guys", command=self._install).pack(side="left", padx=8)
         ttk.Button(buttons, text="Uninstall Le Guys", command=self._uninstall).pack(side="left")
         install.columnconfigure(0, weight=1)
@@ -156,6 +159,31 @@ class Installer(tk.Tk):
             f"{detail}\n\nInstall VISE for this runner first, then choose this same .exe again. Le Guys will not replace loader files.",
         )
         return False
+
+    def _vise_help(self) -> None:
+        exe = Path(self.runner.get().strip().strip('"')) if self.runner.get().strip() else None
+        target = detect_target(exe) if exe and exe.is_file() else self.target.get()
+        if target == "LMB":
+            steps = (
+                "For LMB:\\n"
+                "1. Open larp-launcher.exe.\\n"
+                "2. Open its Mods page and choose VISE.\\n"
+                "3. Install or update VISE, leaving its Luau script loader enabled.\\n"
+                "4. Launch the game once, close it, then return here and choose the same runner .exe again.\\n\\n"
+                "If your LMB build has no Mods → VISE entry, use the official VISE Runner Bundle instructions below."
+            )
+        else:
+            steps = (
+                "For LarpCity / CNF-Larp:\\n"
+                "1. Download the Windows x64 VISE Runner Bundle from the official releases page.\\n"
+                "2. Extract the full bundle and run Install-VISE.cmd.\\n"
+                "3. When asked for the runner folder, select the folder containing the larp.exe you use (usually Larp\\\\bin).\\n"
+                "4. Launch that runner once, close the game, then return here and choose the same larp.exe again.\\n\\n"
+                "VISE should place vise.ini, plugins\\\\vise-luau.asi, and scripts\\\\ beside the selected runner."
+            )
+        messagebox.showinfo("Install VISE for Le Guys", steps + "\\n\\nOfficial VISE releases: " + VISE_RELEASES_URL)
+        if messagebox.askyesno("Open official VISE releases?", "Open the official VISE release page in your browser?"):
+            webbrowser.open(VISE_RELEASES_URL)
 
     def _install(self) -> None:
         exe = self._selected()
