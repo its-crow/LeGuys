@@ -165,23 +165,23 @@ class Installer(tk.Tk):
         target = detect_target(exe) if exe and exe.is_file() else self.target.get()
         if target == "LMB":
             steps = (
-                "For LMB:\\n"
-                "1. Open larp-launcher.exe.\\n"
-                "2. Open its Mods page and choose VISE.\\n"
-                "3. Install or update VISE, leaving its Luau script loader enabled.\\n"
-                "4. Launch the game once, close it, then return here and choose the same runner .exe again.\\n\\n"
+                "For LMB:\n"
+                "1. Open larp-launcher.exe.\n"
+                "2. Open its Mods page and choose VISE.\n"
+                "3. Install or update VISE, leaving its Luau script loader enabled.\n"
+                "4. Launch the game once, close it, then return here and choose the same runner .exe again.\n\n"
                 "If your LMB build has no Mods → VISE entry, use the official VISE Runner Bundle instructions below."
             )
         else:
             steps = (
-                "For LarpCity / CNF-Larp:\\n"
-                "1. Download the Windows x64 VISE Runner Bundle from the official releases page.\\n"
-                "2. Extract the full bundle and run Install-VISE.cmd.\\n"
-                "3. When asked for the runner folder, select the folder containing the larp.exe you use (usually Larp\\\\bin).\\n"
-                "4. Launch that runner once, close the game, then return here and choose the same larp.exe again.\\n\\n"
+                "For LarpCity / CNF-Larp:\n"
+                "1. Download the Windows x64 VISE Runner Bundle from the official releases page.\n"
+                "2. Extract the full bundle and run Install-VISE.cmd.\n"
+                "3. When asked for the runner folder, select the folder containing the larp.exe you use (usually Larp\\\\bin).\n"
+                "4. Launch that runner once, close the game, then return here and choose the same larp.exe again.\n\n"
                 "VISE should place vise.ini, plugins\\\\vise-luau.asi, and scripts\\\\ beside the selected runner."
             )
-        messagebox.showinfo("Install VISE for Le Guys", steps + "\\n\\nOfficial VISE releases: " + VISE_RELEASES_URL)
+        messagebox.showinfo("Install VISE for Le Guys", steps + "\n\nOfficial VISE releases: " + VISE_RELEASES_URL)
         if messagebox.askyesno("Open official VISE releases?", "Open the official VISE release page in your browser?"):
             webbrowser.open(VISE_RELEASES_URL)
 
@@ -280,7 +280,7 @@ class Installer(tk.Tk):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(backup, target)
                 except OSError as exc:
-                    messagebox.showerror("Restore failed", f"The Le Guys file is missing and its backup could not be restored:\\n{exc}\\n\\nThe install record and backup were kept.")
+                    messagebox.showerror("Restore failed", f"The Le Guys file is missing and its backup could not be restored:\n{exc}\n\nThe install record and backup were kept.")
                     return
                 record_path.unlink(missing_ok=True)
                 messagebox.showinfo("Original restored", "The Le Guys file was already missing. Its backed-up original was restored.")
