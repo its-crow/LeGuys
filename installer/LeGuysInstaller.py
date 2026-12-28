@@ -1,105 +1,265 @@
-"""Le Guys Windows installer UI scaffold.
+"""Le Guys one-click Windows installer.
 
-The installer is deliberately separate from the in-game mod. Runtime-specific
-payload installation is added once LMB and LarpCity loaders are verified.
+Select the runner executable (larp.exe). The installer checks the runner folder,
+checks for the VISE Luau loader, previews the exact destination, then installs
+only Le Guys' script. Existing Le Guys installs can be safely updated or removed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shutil
+import sys
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-APP_NAME = "Le Guys"
-CONFIG_PATH = Path(os.environ.get("APPDATA", Path.home())) / "LeGuys" / "settings.json"
+APPDATA = Path(os.environ.get("APPDATA", Path.home()))
+STATE_DIR = APPDATA / "LeGuys"
+MANIFEST_DIR = STATE_DIR / "installs"
+MOD_RELATIVE = Path("scripts") / "leguys_race.luau"
+MOD_NAME = "leguys_race.luau"
+SUPPORTED_BUILD = "1.0.2.1"
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def payload_path() -> Path:
+    # PyInstaller puts bundled data in _MEIPASS; source runs from the repository.
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    return base / "payload" / MOD_NAME
+
+
+def manifest_path(runner: Path) -> Path:
+    key = hashlib.sha256(str(runner.resolve()).casefold().encode("utf-8")).hexdigest()[:16]
+    return MANIFEST_DIR / f"{key}.json"
+
+
+def find_vise(runner_dir: Path) -> tuple[bool, str]:
+    # VISE Runner Bundle places scripts and plugins beside the selected runner.
+    plugin_candidates = [
+        runner_dir / "plugins" / "vise-luau.asi",
+        runner_dir / "plugins" / "vise-luau.dll",
+    ]
+    ini = runner_dir / "vise.ini"
+    scripts = runner_dir / "scripts"
+    has_loader = any(p.is_file() for p in plugin_candidates)
+    if has_loader and ini.is_file() and scripts.is_dir():
+        return True, "VISE Luau loader found."
+    missing = []
+    if not has_loader:
+        missing.append("plugins/vise-luau.asi")
+    if not ini.is_file():
+        missing.append("vise.ini")
+    if not scripts.is_dir():
+        missing.append("scripts/")
+    return False, "VISE is not fully installed beside this runner. Missing: " + ", ".join(missing)
+
+
+def detect_target(exe: Path) -> str:
+    folder_text = str(exe.parent).casefold()
+    if "larp-more-better" in folder_text or (exe.parent.parent / "larp-launcher.exe").exists():
+        return "LMB"
+    if "larpcity" in folder_text or "cnf-larp" in folder_text or (exe.parent.parent / "series-x.cmd").exists():
+        return "LarpCity / CNF-Larp"
+    return "Larp-compatible runner"
 
 
 class Installer(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("Le Guys — Installer")
+        self.title("Le Guys — Install, Update, or Uninstall")
         self.geometry("760x520")
-        self.minsize(680, 460)
-        self.config_data = self._load_config()
-        self.target = tk.StringVar(value=self.config_data.get("target", "LarpCity"))
-        self.install_path = tk.StringVar(value=self.config_data.get("install_path", ""))
-        self.status = tk.StringVar(value="Choose a runtime and confirm its install folder.")
+        self.minsize(680, 470)
+        self.runner = tk.StringVar()
+        self.target = tk.StringVar(value="Detect automatically")
+        self.status = tk.StringVar(value="Choose the runner executable used to launch the game.")
         self._build_ui()
-        self._detect_known_folders()
 
     def _build_ui(self) -> None:
-        outer = ttk.Frame(self, padding=18)
-        outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="Le Guys", font=("Segoe UI", 22, "bold")).pack(anchor="w")
-        ttk.Label(outer, text="Endurance racing for Leonida").pack(anchor="w", pady=(0, 14))
-        tabs = ttk.Notebook(outer)
+        root = ttk.Frame(self, padding=20)
+        root.pack(fill="both", expand=True)
+        ttk.Label(root, text="Le Guys", font=("Segoe UI", 24, "bold")).pack(anchor="w")
+        ttk.Label(root, text="Race creator and event mod for GTA VI", font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 16))
+
+        tabs = ttk.Notebook(root)
         tabs.pack(fill="both", expand=True)
         install = ttk.Frame(tabs, padding=16)
         settings = ttk.Frame(tabs, padding=16)
         tabs.add(install, text="Install / Update")
         tabs.add(settings, text="Settings")
 
-        ttk.Label(install, text="Game runtime").grid(row=0, column=0, sticky="w")
-        ttk.Combobox(install, textvariable=self.target, values=("LMB", "LarpCity"), state="readonly", width=24).grid(row=1, column=0, sticky="w", pady=(4, 14))
-        ttk.Label(install, text="Runtime folder").grid(row=2, column=0, sticky="w")
-        ttk.Entry(install, textvariable=self.install_path).grid(row=3, column=0, sticky="ew", pady=4)
-        ttk.Button(install, text="Browse…", command=self._browse).grid(row=3, column=1, padx=(8, 0))
-        ttk.Button(install, text="Detect installations", command=self._detect_known_folders).grid(row=4, column=0, sticky="w", pady=(6, 12))
-        ttk.Label(install, textvariable=self.status, wraplength=650).grid(row=5, column=0, columnspan=2, sticky="w", pady=4)
-        actions = ttk.Frame(install)
-        actions.grid(row=6, column=0, columnspan=2, sticky="w", pady=(14, 0))
-        ttk.Button(actions, text="Preview changes", command=self._preview).pack(side="left")
-        ttk.Button(actions, text="Install / Update", command=self._install).pack(side="left", padx=8)
-        ttk.Button(actions, text="Repair / Uninstall…", command=self._maintenance).pack(side="left")
+        ttk.Label(install, text="1. Select the runner .exe you use to start the game").grid(row=0, column=0, sticky="w")
+        ttk.Entry(install, textvariable=self.runner).grid(row=1, column=0, sticky="ew", pady=(6, 4))
+        ttk.Button(install, text="Choose runner .exe…", command=self._choose_runner).grid(row=1, column=1, padx=(8, 0))
+        ttk.Label(install, text="Runtime detected").grid(row=2, column=0, sticky="w", pady=(12, 2))
+        ttk.Entry(install, textvariable=self.target, state="readonly").grid(row=3, column=0, sticky="ew")
+
+        ttk.Label(install, textvariable=self.status, wraplength=650).grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 8))
+        buttons = ttk.Frame(install)
+        buttons.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Button(buttons, text="Check setup", command=self._check).pack(side="left")
+        ttk.Button(buttons, text="Install / Update Le Guys", command=self._install).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Uninstall Le Guys", command=self._uninstall).pack(side="left")
         install.columnconfigure(0, weight=1)
 
-        ttk.Label(settings, text="Race settings will live here: classes, damage, fuel, tire wear, and pit-stop rules.", wraplength=620).pack(anchor="w")
-        ttk.Label(settings, text="Installer updates and mod updates will be checked separately.", wraplength=620).pack(anchor="w", pady=(10, 0))
+        ttk.Label(settings, text="Race settings are edited in-game. The race editor will let you create, name, save, and test routes.", wraplength=620).pack(anchor="w")
+        ttk.Label(settings, text="The installer does not change game files, saves, or other mods.", wraplength=620).pack(anchor="w", pady=(10, 0))
 
-    def _candidate_paths(self) -> list[Path]:
-        local = Path(os.environ.get("LOCALAPPDATA", Path.home()))
-        return [local / "Larp", local / "larp", local / "CNF-Larp-Community", local / "LarpMoreBetter"]
-
-    def _detect_known_folders(self) -> None:
-        current = Path(self.install_path.get()) if self.install_path.get() else None
-        if current and current.is_dir():
-            self.status.set(f"Selected folder exists: {current}")
-            return
-        found = next((p for p in self._candidate_paths() if p.is_dir()), None)
-        if found:
-            self.install_path.set(str(found))
-            self.status.set(f"Possible install found: {found}. Verify it matches {self.target.get()} before continuing.")
-        else:
-            self.status.set("No known folder found. Use Browse to select the runtime folder.")
-
-    def _browse(self) -> None:
-        chosen = filedialog.askdirectory(title=f"Select {self.target.get()} runtime folder")
+    def _choose_runner(self) -> None:
+        chosen = filedialog.askopenfilename(
+            title="Select the runner you use to launch the game",
+            filetypes=[("Runner executable", "*.exe"), ("All files", "*.*")],
+        )
         if chosen:
-            self.install_path.set(chosen)
-            self.status.set(f"Selected: {chosen}. Runtime validation will be added before file installation.")
+            self.runner.set(chosen)
+            self.target.set(detect_target(Path(chosen)))
+            self._check()
 
-    def _preview(self) -> None:
-        messagebox.showinfo("Install preview", "The installer UI is in place. Runtime detection and the mod payload must be validated before files can be installed.")
+    def _selected(self) -> Path | None:
+        raw = self.runner.get().strip().strip('"')
+        if not raw:
+            messagebox.showwarning("Choose your runner", "Click “Choose runner .exe…” and select the .exe you normally use to launch the game.")
+            return None
+        p = Path(raw)
+        if not p.is_file() or p.suffix.casefold() != ".exe":
+            messagebox.showerror("Runner not found", "That file does not look like an existing .exe. Select the runner executable, usually larp.exe.")
+            return None
+        return p.resolve()
+
+    def _check(self) -> bool:
+        exe = self._selected()
+        if exe is None:
+            return False
+        runner_dir = exe.parent
+        ok, detail = find_vise(runner_dir)
+        self.target.set(detect_target(exe))
+        build_files = [runner_dir / "BUILD.txt", runner_dir / "version.json", runner_dir.parent / "BUILD.txt"]
+        build_text = next((p.read_text(encoding="utf-8", errors="ignore") for p in build_files if p.is_file()), "")
+        build_known = SUPPORTED_BUILD in build_text
+        build_note = f"Game build {SUPPORTED_BUILD} identified." if build_known else f"Build not confirmed from nearby version files; expected game build {SUPPORTED_BUILD}."
+        if ok:
+            self.status.set(f"Runner: {exe}\n{detail} {build_note} Install location: {runner_dir / MOD_RELATIVE}")
+            return True
+        self.status.set(f"Runner: {exe}\n{detail} {build_note}")
+        messagebox.showwarning(
+            "VISE is needed",
+            f"{detail}\n\nInstall VISE for this runner first, then choose this same .exe again. Le Guys will not replace loader files.",
+        )
+        return False
 
     def _install(self) -> None:
-        self.config_data.update(target=self.target.get(), install_path=self.install_path.get())
-        self._save_config()
-        messagebox.showinfo("Le Guys", "Selection saved. No game files were changed; install actions will be enabled after loader compatibility is confirmed.")
+        exe = self._selected()
+        if exe is None:
+            return
+        ok, detail = find_vise(exe.parent)
+        if not ok:
+            self._check()
+            return
+        source = payload_path()
+        if not source.is_file():
+            messagebox.showerror("Installer package incomplete", f"Le Guys payload is missing:\n{source}\n\nRe-download the complete installer package.")
+            return
 
-    def _maintenance(self) -> None:
-        messagebox.showinfo("Maintenance", "Repair and uninstall will be enabled after the installer records a verified install manifest.")
+        target = exe.parent / MOD_RELATIVE
+        preview = f"Runtime: {detect_target(exe)}\nRunner: {exe}\n\nLe Guys file to install/update:\n{target}\n\nA backup is kept under your AppData LeGuys folder. Continue?"
+        if not messagebox.askyesno("Confirm Le Guys install", preview):
+            return
 
-    def _load_config(self) -> dict:
+        manifest_file = manifest_path(exe)
+        manifest_file.parent.mkdir(parents=True, exist_ok=True)
+        backup = None
+        previous_manifest = {}
+        if manifest_file.exists():
+            try:
+                previous_manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+                old_backup = previous_manifest.get("backup")
+                if old_backup and Path(old_backup).is_file():
+                    backup = Path(old_backup)
+            except (OSError, ValueError):
+                messagebox.showerror("Install record damaged", "The existing Le Guys install record cannot be read. Nothing was changed.")
+                return
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists() and backup is None:
+            backup_dir = STATE_DIR / "backups" / manifest_file.stem
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            backup = backup_dir / f"{MOD_NAME}.original"
+            shutil.copy2(target, backup)
+
+        temp_path = target.with_name(target.name + ".leguys-tmp")
         try:
-            return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+            shutil.copyfile(source, temp_path)
+            os.replace(temp_path, target)
+            record = {
+                "schema": 1,
+                "runtime": detect_target(exe),
+                "runner": str(exe),
+                "installed_file": str(target),
+                "installed_sha256": sha256(target),
+                "backup": str(backup) if backup else None,
+                "installed_utc": datetime.now(timezone.utc).isoformat(),
+            }
+            manifest_file.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        except OSError as exc:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            messagebox.showerror("Install failed", f"Le Guys could not finish installing:\n{exc}\n\nIf a backup was needed, it remains in AppData.")
+            return
 
-    def _save_config(self) -> None:
-        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_PATH.write_text(json.dumps(self.config_data, indent=2), encoding="utf-8")
+        messagebox.showinfo("Le Guys installed", f"Installed for {detect_target(exe)}.\n\nLaunch the game with the selected runner. If VISE is active, its log should report Le Guys loaded.\n\nUninstall is available here and will restore any backed-up file.")
 
+    def _uninstall(self) -> None:
+        exe = self._selected()
+        if exe is None:
+            return
+        record_path = manifest_path(exe)
+        if not record_path.is_file():
+            messagebox.showinfo("Le Guys not installed", "There is no Le Guys install record for this runner.")
+            return
+        try:
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+            target = Path(record["installed_file"])
+            installed_hash = record["installed_sha256"]
+            backup_text = record.get("backup")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Install record damaged", f"Cannot safely uninstall because the install record is invalid:\n{exc}")
+            return
+
+        if not target.is_file():
+            messagebox.showwarning("Le Guys file missing", "The recorded Le Guys file is already missing. I will remove only the install record.")
+            record_path.unlink(missing_ok=True)
+            return
+        if not messagebox.askyesno("Confirm uninstall", f"Remove Le Guys from:\n{target}\n\nAny original file backed up by the installer will be restored. Continue?"):
+            return
+
+        if sha256(target) != installed_hash:
+            messagebox.showwarning("File changed; preserved", f"The installed file has changed since Le Guys installed it, so it was left untouched:\n{target}\n\nRemove the Le Guys install record anyway?")
+            if messagebox.askyesno("Remove install record", "Remove the record? You can manually remove the changed file later."):
+                record_path.unlink(missing_ok=True)
+            return
+
+        try:
+            target.unlink()
+            if backup_text and Path(backup_text).is_file():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(backup_text, target)
+            record_path.unlink(missing_ok=True)
+        except OSError as exc:
+            messagebox.showerror("Uninstall incomplete", f"Could not complete uninstall:\n{exc}")
+            return
+        messagebox.showinfo("Le Guys removed", "Le Guys was removed. Any original file backed up by the installer was restored.")
 
 if __name__ == "__main__":
     Installer().mainloop()
