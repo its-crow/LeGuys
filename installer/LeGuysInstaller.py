@@ -173,7 +173,7 @@ class Installer(tk.Tk):
     def _vise_help(self) -> None:
         exe = Path(self.runner.get().strip().strip('"')) if self.runner.get().strip() else None
         target = detect_target(exe) if exe and exe.is_file() else self.target.get()
-        if target == "LMB":
+        if target.startswith("LMB"):
             steps = (
                 "For LMB 0.9.1 from Americas Launcher:\n"
                 "1. Choose the actual larp.exe that Americas Launcher runs. In 0.9.1 Moonshot layouts this may be at the LMB install root, not inside bin.\n"
