@@ -148,11 +148,14 @@ vise.on_tick(function(dt: number)
         cancel_race()
     end
 
-    -- The DX12 custom HUD is unavailable when VISE is in frame-generation safe mode.
-    -- Mirror status changes through VISE's verified in-game subtitle path as a fallback.
+    -- Use the game's own toast so confirmations remain visible when VISE's
+    -- custom DX12 overlay is bypassed for frame-generation compatibility.
     if status_text ~= last_notified_status then
         last_notified_status = status_text
-        pcall(vise.native.call, "VISE::_SHOW_SUBTITLE", "buf,i32->u32", status_text, 3000)
+        local ok, notice_id = pcall(vise.gameui.notice, "toast", "LE GUYS", status_text, nil, 3)
+        if not ok or type(notice_id) ~= "number" then
+            pcall(vise.native.call, "VISE::_SHOW_SUBTITLE", "buf,i32->u32", status_text, 3000)
+        end
     end
 
     if race_state ~= "RACING" then
