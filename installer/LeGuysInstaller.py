@@ -333,6 +333,7 @@ class Installer(tk.Tk):
             backup_text = record.get("backup")
             backup = Path(backup_text) if backup_text else None
             data_file = exe.parent / "scripts" / ".data" / "leguys_race.json"
+            installed_hash = record.get("installed_sha256")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             messagebox.showerror("Install record damaged", f"Cannot safely uninstall because the install record is invalid:\n{exc}")
             return
@@ -346,6 +347,9 @@ class Installer(tk.Tk):
                 messagebox.showerror("Install record damaged", f"Cannot safely process the backup path:\n{exc}")
                 return
 
+        edited_install = target.is_file() and installed_hash and sha256(target) != installed_hash
+        recovery_file = STATE_DIR / "recovery" / record_path.stem / f"{MOD_NAME}.pre-uninstall"
+
         if not messagebox.askyesno(
             "Confirm complete uninstall",
             "Remove Le Guys from this runner?\n\n"
@@ -353,11 +357,15 @@ class Installer(tk.Tk):
             f"Saved route data: {data_file}\n\n"
             "The Le Guys script, its saved route data, its installer record, and Le Guys' backup copy will be removed. "
             "If the installer backed up an older script at this exact path, that original will be restored. "
-            "VISE and other mods will stay in place.",
+            + (f"The installed script has changed since install, so a recovery copy will be saved first at:\n{recovery_file}\n\n" if edited_install else "")
+            + "VISE and other mods will stay in place.",
         ):
             return
 
         try:
+            if edited_install:
+                recovery_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, recovery_file)
             if backup is not None and backup.is_file():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(backup, target)
@@ -391,7 +399,8 @@ class Installer(tk.Tk):
         messagebox.showinfo(
             "Le Guys removed",
             "Le Guys was removed completely. Its script, saved route data, and installer backup were removed. "
-            "Any older script that existed before Le Guys was restored. VISE and other mods were left alone.",
+            "Any older script that existed before Le Guys was restored. VISE and other mods were left alone."
+            + (f" An edited script copy was preserved at {recovery_file}." if edited_install else ""),
         )
 
 if __name__ == "__main__":
