@@ -23,12 +23,19 @@ jobs:
           --name LeGuys-Installer
           --add-data "payload/leguys_race.luau;payload"
           installer/LeGuysInstaller.py
+      - name: Build one-file race editor
+        run: >-
+          pyinstaller --noconfirm --clean --onefile --windowed
+          --name LeGuys-Race-Editor
+          editor/LeGuysRaceEditor.py
       - name: Build version-labeled packages
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/package-081, dist/package-091 | Out-Null
           Copy-Item dist/LeGuys-Installer.exe dist/package-081/LeGuys-Installer.exe
           Copy-Item dist/LeGuys-Installer.exe dist/package-091/LeGuys-Installer.exe
+          Copy-Item dist/LeGuys-Race-Editor.exe dist/package-081/LeGuys-Race-Editor.exe
+          Copy-Item dist/LeGuys-Race-Editor.exe dist/package-091/LeGuys-Race-Editor.exe
           Copy-Item distribution/LMB-0.8.1/README.txt dist/package-081/README.txt
           Copy-Item distribution/LMB-0.9.1/README.txt dist/package-091/README.txt
           Compress-Archive -Path dist/package-081/* -DestinationPath dist/LeGuys-LMB-0.8.1.zip -Force
