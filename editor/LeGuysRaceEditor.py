@@ -84,7 +84,7 @@ class RaceEditor(tk.Tk):
         ttk.Entry(form, textvariable=self.name, width=42).grid(row=0, column=1, sticky="ew", padx=8)
         ttk.Label(form, text="Start trigger").grid(row=1, column=0, sticky="w", pady=(6, 0))
         ttk.Combobox(form, textvariable=self.activation, state="readonly", values=("Manual start (K)", "At start line (E)"), width=22).grid(row=1, column=1, sticky="w", padx=8, pady=(6, 0))
-        ttk.Label(form, text="Laps (metadata for now)").grid(row=2, column=0, sticky="w", pady=(6, 0))
+        ttk.Label(form, text="Laps").grid(row=2, column=0, sticky="w", pady=(6, 0))
         ttk.Spinbox(form, from_=1, to=99, textvariable=self.laps, width=6).grid(row=2, column=1, sticky="w", padx=8, pady=(6, 0))
         form.columnconfigure(1, weight=1)
 
