@@ -161,7 +161,15 @@ class Installer(tk.Tk):
         build_known = SUPPORTED_BUILD in build_text
         build_note = f"Game build {SUPPORTED_BUILD} identified." if build_known else f"Build not confirmed from nearby version files; expected game build {SUPPORTED_BUILD}."
         if ok:
-            self.status.set(f"Runner: {exe}\n{detail} {build_note} Install location: {runner_dir / MOD_RELATIVE}")
+            installed = manifest_path(exe).is_file()
+            if installed:
+                install_note = (
+                    f" Existing Le Guys install found: clicking Install / Update replaces the script in place "
+                    f"and keeps its saved route data. Target: {runner_dir / MOD_RELATIVE}"
+                )
+            else:
+                install_note = f" Fresh install target: {runner_dir / MOD_RELATIVE}"
+            self.status.set(f"Runner: {exe}\n{detail} {build_note}{install_note}")
             return True
         self.status.set(f"Runner: {exe}\n{detail} {build_note}")
         messagebox.showwarning(
@@ -216,11 +224,21 @@ class Installer(tk.Tk):
             return
 
         target = exe.parent / MOD_RELATIVE
-        preview = f"Runtime: {detect_target(exe)}\nRunner: {exe}\n\nLe Guys file to install/update:\n{target}\n\nA backup is kept under your AppData LeGuys folder. Continue?"
-        if not messagebox.askyesno("Confirm Le Guys install", preview):
-            return
-
         manifest_file = manifest_path(exe)
+        is_update = manifest_file.is_file()
+        mode = "UPDATE IN PLACE" if is_update else "FRESH INSTALL"
+        saved_data_note = (
+            "Your saved route data stays in scripts\\.data."
+            if is_update
+            else "Le Guys will create only its script and its own small install record."
+        )
+        preview = (
+            f"Runtime: {detect_target(exe)}\\nRunner: {exe}\\n\\n"
+            f"Action: {mode}\\nLe Guys file: {target}\\n\\n"
+            f"{saved_data_note} Existing VISE and other mods are left alone. Continue?"
+        )
+        if not messagebox.askyesno("Confirm Le Guys install/update", preview):
+            return
         manifest_file.parent.mkdir(parents=True, exist_ok=True)
         backup = None
         previous_manifest = {}
@@ -271,7 +289,12 @@ class Installer(tk.Tk):
             messagebox.showerror("Install failed", f"Le Guys could not finish installing:\n{exc}\n\nIf a backup was needed, it remains in AppData.")
             return
 
-        messagebox.showinfo("Le Guys installed", f"Installed for {detect_target(exe)}.\n\nLaunch the game with the selected runner. If VISE is active, its log should report Le Guys loaded.\n\nUninstall is available here and will restore any backed-up file.")
+        messagebox.showinfo(
+            "Le Guys installed",
+            f"{'Updated' if is_update else 'Installed'} for {detect_target(exe)}.\\n\\n"
+            "The script was replaced in place; no second Le Guys folder was created. "
+            "Your saved route data was left in place. Restart the game or hot-reload the script in VISE."
+        )
 
     def _uninstall(self) -> None:
         exe = self._selected()
@@ -284,46 +307,70 @@ class Installer(tk.Tk):
         try:
             record = json.loads(record_path.read_text(encoding="utf-8"))
             target = Path(record["installed_file"])
-            installed_hash = record["installed_sha256"]
+            expected_target = exe.parent / MOD_RELATIVE
+            if target.resolve() != expected_target.resolve():
+                raise ValueError("The recorded script path does not match the selected runner.")
             backup_text = record.get("backup")
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            messagebox.showerror("Install record damaged", f"Cannot safely uninstall because the install record is invalid:\n{exc}")
-            return
-
-        if not target.is_file():
             backup = Path(backup_text) if backup_text else None
-            if backup and backup.is_file():
-                try:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(backup, target)
-                except OSError as exc:
-                    messagebox.showerror("Restore failed", f"The Le Guys file is missing and its backup could not be restored:\n{exc}\n\nThe install record and backup were kept.")
-                    return
-                record_path.unlink(missing_ok=True)
-                messagebox.showinfo("Original restored", "The Le Guys file was already missing. Its backed-up original was restored.")
-                return
-            messagebox.showwarning("Le Guys file missing", "The Le Guys file is already missing and there was no original file to restore. I will remove only the install record.")
-            record_path.unlink(missing_ok=True)
-            return
-        if not messagebox.askyesno("Confirm uninstall", f"Remove Le Guys from:\n{target}\n\nAny original file backed up by the installer will be restored. Continue?"):
+            data_file = exe.parent / "scripts" / ".data" / "leguys_race.json"
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Install record damaged", f"Cannot safely uninstall because the install record is invalid:\\n{exc}")
             return
 
-        if sha256(target) != installed_hash:
-            messagebox.showwarning("File changed; preserved", f"The installed file has changed since Le Guys installed it, so it was left untouched:\n{target}\n\nRemove the Le Guys install record anyway?")
-            if messagebox.askyesno("Remove install record", "Remove the record? You can manually remove the changed file later."):
-                record_path.unlink(missing_ok=True)
+        backup_root = (STATE_DIR / "backups" / record_path.stem).resolve()
+        if backup is not None:
+            try:
+                if backup.resolve().parent != backup_root or backup.name != f"{MOD_NAME}.original":
+                    raise ValueError("The recorded backup path is outside Le Guys' own backup folder.")
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Install record damaged", f"Cannot safely process the backup path:\\n{exc}")
+                return
+
+        if not messagebox.askyesno(
+            "Confirm complete uninstall",
+            "Remove Le Guys from this runner?\\n\\n"
+            f"Script: {target}\\n"
+            f"Saved route data: {data_file}\\n\\n"
+            "The Le Guys script, its saved route data, its installer record, and Le Guys' backup copy will be removed. "
+            "If the installer backed up an older script at this exact path, that original will be restored. "
+            "VISE and other mods will stay in place.",
+        ):
             return
 
         try:
-            target.unlink()
-            if backup_text and Path(backup_text).is_file():
+            if backup is not None and backup.is_file():
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(backup_text, target)
+                shutil.copy2(backup, target)
+            elif target.is_file():
+                target.unlink()
+
+            data_file.unlink(missing_ok=True)
+            if backup is not None:
+                backup.unlink(missing_ok=True)
+                try:
+                    backup.parent.rmdir()
+                except OSError:
+                    pass
             record_path.unlink(missing_ok=True)
+
+            for folder in (data_file.parent, record_path.parent, STATE_DIR / "backups", STATE_DIR):
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass
         except OSError as exc:
-            messagebox.showerror("Uninstall incomplete", f"Could not complete uninstall:\n{exc}")
+            messagebox.showerror(
+                "Uninstall incomplete",
+                f"Could not finish removing Le Guys:\\n{exc}\\n\\n"
+                "Any remaining Le Guys file or backup was left for recovery.",
+            )
             return
-        messagebox.showinfo("Le Guys removed", "Le Guys was removed. Any original file backed up by the installer was restored.")
+
+        messagebox.showinfo(
+            "Le Guys removed",
+            "Le Guys was removed completely. Its script, saved route data, and installer backup were removed. "
+            "Any older script that existed before Le Guys was restored. VISE and other mods were left alone.",
+        )
 
 if __name__ == "__main__":
     Installer().mainloop()
