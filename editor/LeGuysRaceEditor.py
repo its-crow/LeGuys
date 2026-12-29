@@ -42,9 +42,16 @@ class RaceEditor(tk.Tk):
         self.storage_file = storage_file
         self.races: list[dict] = []
         self.points: list[tuple[float, float, float]] = []
+        self.stops: list[dict] = []
         self.name = tk.StringVar()
         self.activation = tk.StringVar(value="Manual start (K)")
         self.laps = tk.StringVar(value="1")
+        self.nav_guidance = tk.BooleanVar(value=True)
+        self.close_traffic = tk.BooleanVar(value=True)
+        self.barricades = tk.BooleanVar(value=True)
+        self.police = tk.BooleanVar(value=False)
+        self.stop_name = tk.StringVar(value="Fuel and service")
+        self.stop_kind = tk.StringVar(value="Gas station")
         self.status = tk.StringVar(value="Open the VISE route data file to import the points you recorded in game.")
         self._build()
         self._load_archive()
@@ -58,6 +65,7 @@ class RaceEditor(tk.Tk):
         bar = ttk.Frame(outer)
         bar.pack(fill="x")
         ttk.Button(bar, text="Open captured route…", command=self._choose_route).pack(side="left")
+        ttk.Button(bar, text="Refresh from game data", command=self._refresh_from_game).pack(side="left", padx=8)
         ttk.Button(bar, text="Save race library", command=self._save_archive).pack(side="left", padx=8)
         ttk.Label(bar, text=f"Race library: {self.archive_file}").pack(side="left", padx=10)
 
@@ -86,6 +94,14 @@ class RaceEditor(tk.Tk):
         ttk.Combobox(form, textvariable=self.activation, state="readonly", values=("Manual start (K)", "At start line (E)"), width=22).grid(row=1, column=1, sticky="w", padx=8, pady=(6, 0))
         ttk.Label(form, text="Laps").grid(row=2, column=0, sticky="w", pady=(6, 0))
         ttk.Spinbox(form, from_=1, to=99, textvariable=self.laps, width=6).grid(row=2, column=1, sticky="w", padx=8, pady=(6, 0))
+        options = ttk.Frame(form)
+        options.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Checkbutton(options, text="GPS guidance to next checkpoint", variable=self.nav_guidance).pack(side="left")
+        ttk.Checkbutton(options, text="Block new traffic spawns near course", variable=self.close_traffic).pack(side="left", padx=(10, 0))
+        scene = ttk.Frame(form)
+        scene.grid(row=4, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        ttk.Checkbutton(scene, text="Place barricades at route points", variable=self.barricades).pack(side="left")
+        ttk.Checkbutton(scene, text="Add police / emergency staging", variable=self.police).pack(side="left", padx=(10, 0))
         form.columnconfigure(1, weight=1)
 
         content = ttk.Panedwindow(right, orient="horizontal")
@@ -101,6 +117,17 @@ class RaceEditor(tk.Tk):
         ttk.Button(point_buttons, text="↑", width=3, command=lambda: self._move_point(-1)).pack(side="left")
         ttk.Button(point_buttons, text="↓", width=3, command=lambda: self._move_point(1)).pack(side="left", padx=4)
         ttk.Button(point_buttons, text="Remove point", command=self._remove_point).pack(side="left")
+        stops_box = ttk.LabelFrame(points_box, text="Pit stops (attached to a route point)", padding=6)
+        stops_box.pack(fill="x", pady=(8, 0))
+        ttk.Entry(stops_box, textvariable=self.stop_name, width=24).pack(fill="x")
+        stop_row = ttk.Frame(stops_box)
+        stop_row.pack(fill="x", pady=(4, 0))
+        self.stop_kind_box = ttk.Combobox(stop_row, textvariable=self.stop_kind, state="readonly", values=("Gas station", "Custom pit stop", "Tire change", "Service / repair"), width=17)
+        self.stop_kind_box.pack(side="left")
+        ttk.Button(stop_row, text="Add at selected point", command=self._add_stop).pack(side="left", padx=4)
+        ttk.Button(stop_row, text="Remove stop", command=self._remove_stop).pack(side="left")
+        self.stop_list = tk.Listbox(stops_box, height=4, exportselection=False)
+        self.stop_list.pack(fill="x", pady=(4, 0))
         self.canvas = tk.Canvas(map_box, background="#101820", highlightthickness=0, width=440, height=340)
         self.canvas.pack(fill="both", expand=True)
         ttk.Button(right, text="Export selected race to VISE storage…", command=self._export_selected).pack(anchor="w", pady=(8, 0))
@@ -133,11 +160,19 @@ class RaceEditor(tk.Tk):
         if selected:
             self._import_route(Path(selected))
 
+    def _refresh_from_game(self) -> None:
+        if self.storage_file is None:
+            self._choose_route()
+            return
+        self._import_route(self.storage_file)
+
     def _import_route(self, path: Path, quiet: bool = False) -> None:
         try:
             self.points = read_route(path)
+            self.stops = []
             self.storage_file = path
             self._refresh_points()
+            self._refresh_stops()
             self.status.set(f"Imported {len(self.points)} saved route point(s) from {path}. The first point is the start; the last is the finish.")
         except (OSError, ValueError, TypeError) as exc:
             if not quiet:
@@ -156,6 +191,7 @@ class RaceEditor(tk.Tk):
             kind = "START" if i == 1 else "FINISH" if i == count else f"CP {i - 1}"
             self.point_list.insert("end", f"{i:03d}  {kind:<6}  X {x:9.2f}  Y {y:9.2f}  Z {z:7.2f}")
         self._draw_preview()
+        self._refresh_stops()
 
     def _draw_preview(self) -> None:
         canvas = self.canvas
@@ -192,6 +228,11 @@ class RaceEditor(tk.Tk):
         self.activation.set("At start line (E)" if race.get("trigger") == "start_line" else "Manual start (K)")
         self.laps.set(str(race.get("laps", 1)))
         self.points = [tuple(map(float, point)) for point in race.get("points", [])]
+        self.stops = [dict(stop) for stop in race.get("stops", []) if isinstance(stop, dict)]
+        self.nav_guidance.set(bool(race.get("nav_guidance", True)))
+        self.close_traffic.set(bool(race.get("close_traffic", True)))
+        self.barricades.set(bool(race.get("barricades", True)))
+        self.police.set(bool(race.get("police", False)))
         self._refresh_points()
 
     def _race_from_form(self, race_id: str | None = None) -> dict:
@@ -209,7 +250,44 @@ class RaceEditor(tk.Tk):
             "trigger": "start_line" if self.activation.get().startswith("At start") else "manual",
             "laps": laps,
             "points": [[round(value, 3) for value in point] for point in self.points],
+            "stops": [dict(stop) for stop in self.stops],
+            "nav_guidance": bool(self.nav_guidance.get()),
+            "close_traffic": bool(self.close_traffic.get()),
+            "barricades": bool(self.barricades.get()),
+            "police": bool(self.police.get()),
         }
+
+    def _refresh_stops(self) -> None:
+        if not hasattr(self, "stop_list"):
+            return
+        self.stop_list.delete(0, "end")
+        for stop in self.stops:
+            self.stop_list.insert("end", f"Point {stop['route_index']}: {stop['name']} — {stop['kind']}")
+
+    def _add_stop(self) -> None:
+        selection = self.point_list.curselection()
+        if not selection:
+            messagebox.showinfo("Select route point", "Select the route point where the pit stop belongs.")
+            return
+        name = self.stop_name.get().strip()
+        if not name:
+            messagebox.showwarning("Name the stop", "Give this pit stop a name.")
+            return
+        route_index = selection[0] + 1
+        stop = {"route_index": route_index, "name": name, "kind": self.stop_kind.get()}
+        existing = next((i for i, item in enumerate(self.stops) if int(item.get("route_index", 0)) == route_index), None)
+        if existing is None:
+            self.stops.append(stop)
+        else:
+            self.stops[existing] = stop
+        self.stops.sort(key=lambda item: int(item["route_index"]))
+        self._refresh_stops()
+
+    def _remove_stop(self) -> None:
+        selection = self.stop_list.curselection()
+        if selection:
+            del self.stops[selection[0]]
+            self._refresh_stops()
 
     def _save_new(self) -> None:
         try:
@@ -255,8 +333,16 @@ class RaceEditor(tk.Tk):
         j = i + delta
         if 0 <= j < len(self.points):
             self.points[i], self.points[j] = self.points[j], self.points[i]
+            for stop in self.stops:
+                route_index = int(stop.get("route_index", 0))
+                if route_index == i + 1:
+                    stop["route_index"] = j + 1
+                elif route_index == j + 1:
+                    stop["route_index"] = i + 1
+            self.stops.sort(key=lambda item: int(item["route_index"]))
             self._refresh_points()
             self.point_list.selection_set(j)
+            self._refresh_stops()
 
     def _remove_point(self) -> None:
         index = self.point_list.curselection()
@@ -266,7 +352,18 @@ class RaceEditor(tk.Tk):
             messagebox.showwarning("Keep start and finish", "A route needs at least two points.")
             return
         del self.points[index[0]]
+        removed_index = index[0] + 1
+        adjusted = []
+        for stop in self.stops:
+            point_index = int(stop.get("route_index", 0))
+            if point_index == removed_index:
+                continue
+            if point_index > removed_index:
+                stop["route_index"] = point_index - 1
+            adjusted.append(stop)
+        self.stops = adjusted
         self._refresh_points()
+        self._refresh_stops()
 
     def _export_selected(self) -> None:
         index = self._selected_index()
@@ -304,6 +401,20 @@ class RaceEditor(tk.Tk):
         store[RACE_PREFIX + "name"] = race["name"]
         store[RACE_PREFIX + "trigger"] = race.get("trigger", "manual")
         store[RACE_PREFIX + "laps"] = int(race.get("laps", 1))
+        store[RACE_PREFIX + "nav_guidance"] = "1" if race.get("nav_guidance", True) else "0"
+        store[RACE_PREFIX + "close_traffic"] = "1" if race.get("close_traffic", True) else "0"
+        store[RACE_PREFIX + "barricades"] = "1" if race.get("barricades", True) else "0"
+        store[RACE_PREFIX + "police"] = "1" if race.get("police", False) else "0"
+        old_stop_keys = [key for key in store if key.startswith(RACE_PREFIX + "stop.") or key == RACE_PREFIX + "stops.count"]
+        for key in old_stop_keys:
+            del store[key]
+        stops = race.get("stops", [])
+        store[RACE_PREFIX + "stops.count"] = str(len(stops))
+        for stop_i, stop in enumerate(stops, 1):
+            base = RACE_PREFIX + f"stop.{stop_i}."
+            store[base + "route_index"] = str(int(stop["route_index"]))
+            store[base + "name"] = str(stop["name"])
+            store[base + "kind"] = str(stop["kind"])
         temp = path.with_name(path.name + ".leguys-tmp")
         try:
             temp.write_text(json.dumps(store, indent=2), encoding="utf-8")
