@@ -70,3 +70,17 @@ jobs:
           files: |
             dist/LeGuys-LMB-0.8.1.zip
             dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
+
+      - name: Publish build34 release
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Publish build34'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build34
+          name: build34
+          target_commitish: ${{ github.sha }}
+          body: |
+            Le Guys build 34 for LMB 0.9.1 from Americas Launcher.
+
+            Includes the installer and external race editor.
+          files: |
+            dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
