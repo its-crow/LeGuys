@@ -1,0 +1,320 @@
+"""Le Guys route editor: manage named routes and export one to VISE storage."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import uuid
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+APPDATA = Path(os.environ.get("APPDATA", Path.home()))
+ARCHIVE = APPDATA / "LeGuys" / "races.json"
+ROUTE_PREFIX = "leguys.route.v1."
+RACE_PREFIX = "leguys.race.v1."
+
+
+def read_route(path: Path) -> list[tuple[float, float, float]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    count = int(data.get(ROUTE_PREFIX + "count", 0))
+    if not 2 <= count <= 128:
+        raise ValueError("The captured route needs 2–128 points.")
+    points = []
+    for i in range(1, count + 1):
+        raw = data.get(ROUTE_PREFIX + str(i))
+        if not isinstance(raw, str):
+            raise ValueError(f"Checkpoint {i} is missing.")
+        values = tuple(float(part) for part in raw.split(","))
+        if len(values) != 3 or not all(abs(value) < 10_000_000 for value in values):
+            raise ValueError(f"Checkpoint {i} has invalid coordinates.")
+        points.append(values)
+    return points
+
+
+class RaceEditor(tk.Tk):
+    def __init__(self, storage_file: Path | None) -> None:
+        super().__init__()
+        self.title("Le Guys — Race Editor")
+        self.geometry("980x650")
+        self.minsize(820, 540)
+        self.archive_file = ARCHIVE
+        self.storage_file = storage_file
+        self.races: list[dict] = []
+        self.points: list[tuple[float, float, float]] = []
+        self.name = tk.StringVar()
+        self.activation = tk.StringVar(value="Manual start (K)")
+        self.laps = tk.StringVar(value="1")
+        self.status = tk.StringVar(value="Open the VISE route data file to import the points you recorded in game.")
+        self._build()
+        self._load_archive()
+        self._refresh_races()
+        if storage_file and storage_file.is_file():
+            self._import_route(storage_file, quiet=True)
+
+    def _build(self) -> None:
+        outer = ttk.Frame(self, padding=12)
+        outer.pack(fill="both", expand=True)
+        bar = ttk.Frame(outer)
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Open captured route…", command=self._choose_route).pack(side="left")
+        ttk.Button(bar, text="Save race library", command=self._save_archive).pack(side="left", padx=8)
+        ttk.Label(bar, text=f"Race library: {self.archive_file}").pack(side="left", padx=10)
+
+        body = ttk.Panedwindow(outer, orient="horizontal")
+        body.pack(fill="both", expand=True, pady=(12, 8))
+        left = ttk.Frame(body, padding=(0, 0, 10, 0))
+        right = ttk.Frame(body, padding=(10, 0, 0, 0))
+        body.add(left, weight=1)
+        body.add(right, weight=2)
+
+        ttk.Label(left, text="Named races").pack(anchor="w")
+        self.race_list = tk.Listbox(left, height=20, exportselection=False)
+        self.race_list.pack(fill="both", expand=True, pady=5)
+        self.race_list.bind("<<ListboxSelect>>", self._select_race)
+        race_buttons = ttk.Frame(left)
+        race_buttons.pack(fill="x")
+        ttk.Button(race_buttons, text="Save as new", command=self._save_new).pack(side="left")
+        ttk.Button(race_buttons, text="Update", command=self._update_selected).pack(side="left", padx=4)
+        ttk.Button(race_buttons, text="Delete", command=self._delete_selected).pack(side="left")
+
+        form = ttk.LabelFrame(right, text="Race details", padding=10)
+        form.pack(fill="x")
+        ttk.Label(form, text="Name").grid(row=0, column=0, sticky="w")
+        ttk.Entry(form, textvariable=self.name, width=42).grid(row=0, column=1, sticky="ew", padx=8)
+        ttk.Label(form, text="Start trigger").grid(row=1, column=0, sticky="w", pady=(6, 0))
+        ttk.Combobox(form, textvariable=self.activation, state="readonly", values=("Manual start (K)", "At start line (E)"), width=22).grid(row=1, column=1, sticky="w", padx=8, pady=(6, 0))
+        ttk.Label(form, text="Laps (metadata for now)").grid(row=2, column=0, sticky="w", pady=(6, 0))
+        ttk.Spinbox(form, from_=1, to=99, textvariable=self.laps, width=6).grid(row=2, column=1, sticky="w", padx=8, pady=(6, 0))
+        form.columnconfigure(1, weight=1)
+
+        content = ttk.Panedwindow(right, orient="horizontal")
+        content.pack(fill="both", expand=True, pady=(10, 0))
+        points_box = ttk.LabelFrame(content, text="Route points: first is start, last is finish", padding=8)
+        map_box = ttk.LabelFrame(content, text="Route preview (local coordinate plot)", padding=8)
+        content.add(points_box, weight=1)
+        content.add(map_box, weight=2)
+        self.point_list = tk.Listbox(points_box, exportselection=False)
+        self.point_list.pack(fill="both", expand=True)
+        point_buttons = ttk.Frame(points_box)
+        point_buttons.pack(fill="x", pady=(6, 0))
+        ttk.Button(point_buttons, text="↑", width=3, command=lambda: self._move_point(-1)).pack(side="left")
+        ttk.Button(point_buttons, text="↓", width=3, command=lambda: self._move_point(1)).pack(side="left", padx=4)
+        ttk.Button(point_buttons, text="Remove point", command=self._remove_point).pack(side="left")
+        self.canvas = tk.Canvas(map_box, background="#101820", highlightthickness=0, width=440, height=340)
+        self.canvas.pack(fill="both", expand=True)
+        ttk.Button(right, text="Export selected race to VISE storage…", command=self._export_selected).pack(anchor="w", pady=(8, 0))
+        ttk.Label(outer, textvariable=self.status, wraplength=930).pack(fill="x", pady=(6, 0))
+
+    def _load_archive(self) -> None:
+        try:
+            if self.archive_file.is_file():
+                data = json.loads(self.archive_file.read_text(encoding="utf-8"))
+                if data.get("schema") != "le-guys-races-v1" or not isinstance(data.get("races"), list):
+                    raise ValueError("Unrecognized race library format.")
+                self.races = data["races"]
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror("Race library could not be opened", str(exc))
+            self.races = []
+
+    def _save_archive(self) -> None:
+        try:
+            self.archive_file.parent.mkdir(parents=True, exist_ok=True)
+            data = {"schema": "le-guys-races-v1", "races": self.races}
+            temp = self.archive_file.with_suffix(".json.tmp")
+            temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            temp.replace(self.archive_file)
+            self.status.set(f"Saved {len(self.races)} race(s) to {self.archive_file}")
+        except OSError as exc:
+            messagebox.showerror("Save failed", str(exc))
+
+    def _choose_route(self) -> None:
+        selected = filedialog.askopenfilename(title="Choose scripts/.data/leguys_race.json", filetypes=[("VISE route storage", "leguys_race.json"), ("JSON files", "*.json")])
+        if selected:
+            self._import_route(Path(selected))
+
+    def _import_route(self, path: Path, quiet: bool = False) -> None:
+        try:
+            self.points = read_route(path)
+            self.storage_file = path
+            self._refresh_points()
+            self.status.set(f"Imported {len(self.points)} saved route point(s) from {path}. The first point is the start; the last is the finish.")
+        except (OSError, ValueError, TypeError) as exc:
+            if not quiet:
+                messagebox.showerror("Route import failed", str(exc))
+
+    def _refresh_races(self) -> None:
+        self.race_list.delete(0, "end")
+        for race in self.races:
+            points = race.get("points", [])
+            self.race_list.insert("end", f"{race.get('name', 'Untitled')}  ({len(points)} points)")
+
+    def _refresh_points(self) -> None:
+        self.point_list.delete(0, "end")
+        count = len(self.points)
+        for i, (x, y, z) in enumerate(self.points, 1):
+            kind = "START" if i == 1 else "FINISH" if i == count else f"CP {i - 1}"
+            self.point_list.insert("end", f"{i:03d}  {kind:<6}  X {x:9.2f}  Y {y:9.2f}  Z {z:7.2f}")
+        self._draw_preview()
+
+    def _draw_preview(self) -> None:
+        canvas = self.canvas
+        canvas.delete("all")
+        if not self.points:
+            canvas.create_text(220, 170, text="Import a captured route", fill="#d8e5ef", font=("Segoe UI", 13))
+            return
+        width, height = max(canvas.winfo_width(), 440), max(canvas.winfo_height(), 340)
+        xs, ys = [p[0] for p in self.points], [p[1] for p in self.points]
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        span_x, span_y = max(max_x - min_x, 1.0), max(max_y - min_y, 1.0)
+        margin = 32
+        scale = min((width - 2 * margin) / span_x, (height - 2 * margin) / span_y)
+        coords = [(margin + (x - min_x) * scale, height - margin - (y - min_y) * scale) for x, y, _ in self.points]
+        if len(coords) > 1:
+            for a, b in zip(coords, coords[1:]):
+                canvas.create_line(*a, *b, fill="#47c7ff", width=3)
+        for i, (x, y) in enumerate(coords):
+            color = "#36dc82" if i == 0 else "#ff5268" if i == len(coords) - 1 else "#36c5ff"
+            canvas.create_oval(x - 6, y - 6, x + 6, y + 6, fill=color, outline="white", width=1)
+            canvas.create_text(x + 10, y - 10, text="S" if i == 0 else "F" if i == len(coords) - 1 else str(i), fill="white", anchor="w")
+
+    def _selected_index(self) -> int | None:
+        selection = self.race_list.curselection()
+        return selection[0] if selection else None
+
+    def _select_race(self, _event=None) -> None:
+        index = self._selected_index()
+        if index is None:
+            return
+        race = self.races[index]
+        self.name.set(race.get("name", ""))
+        self.activation.set("At start line (E)" if race.get("trigger") == "start_line" else "Manual start (K)")
+        self.laps.set(str(race.get("laps", 1)))
+        self.points = [tuple(map(float, point)) for point in race.get("points", [])]
+        self._refresh_points()
+
+    def _race_from_form(self, race_id: str | None = None) -> dict:
+        name = self.name.get().strip()
+        if not name:
+            raise ValueError("Give this race a name first.")
+        if len(self.points) < 2:
+            raise ValueError("Import a route with at least a start and finish first.")
+        laps = int(self.laps.get())
+        if not 1 <= laps <= 99:
+            raise ValueError("Laps must be between 1 and 99.")
+        return {
+            "id": race_id or uuid.uuid4().hex[:12],
+            "name": name,
+            "trigger": "start_line" if self.activation.get().startswith("At start") else "manual",
+            "laps": laps,
+            "points": [[round(value, 3) for value in point] for point in self.points],
+        }
+
+    def _save_new(self) -> None:
+        try:
+            self.races.append(self._race_from_form())
+            self._save_archive()
+            self._refresh_races()
+            self.race_list.selection_clear(0, "end")
+            self.race_list.selection_set("end")
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Race not saved", str(exc))
+
+    def _update_selected(self) -> None:
+        index = self._selected_index()
+        if index is None:
+            messagebox.showinfo("Select a race", "Select a saved race first.")
+            return
+        try:
+            self.races[index] = self._race_from_form(self.races[index].get("id"))
+            self._save_archive()
+            self._refresh_races()
+            self.race_list.selection_set(index)
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Race not updated", str(exc))
+
+    def _delete_selected(self) -> None:
+        index = self._selected_index()
+        if index is None:
+            return
+        race = self.races[index]
+        if messagebox.askyesno("Delete race", f"Delete '{race.get('name', 'Untitled')}' from the Le Guys race library?"):
+            del self.races[index]
+            self._save_archive()
+            self._refresh_races()
+            self.name.set("")
+            self.points = []
+            self._refresh_points()
+
+    def _move_point(self, delta: int) -> None:
+        index = self.point_list.curselection()
+        if not index:
+            return
+        i = index[0]
+        j = i + delta
+        if 0 <= j < len(self.points):
+            self.points[i], self.points[j] = self.points[j], self.points[i]
+            self._refresh_points()
+            self.point_list.selection_set(j)
+
+    def _remove_point(self) -> None:
+        index = self.point_list.curselection()
+        if not index:
+            return
+        if len(self.points) <= 2:
+            messagebox.showwarning("Keep start and finish", "A route needs at least two points.")
+            return
+        del self.points[index[0]]
+        self._refresh_points()
+
+    def _export_selected(self) -> None:
+        index = self._selected_index()
+        if index is None:
+            messagebox.showinfo("Select a race", "Select a named race to export.")
+            return
+        selected = filedialog.asksaveasfilename(
+            title="Select the VISE leguys_race.json storage file",
+            initialfile=self.storage_file.name if self.storage_file else "leguys_race.json",
+            defaultextension=".json",
+            filetypes=[("VISE route storage", "*.json")],
+        )
+        if not selected:
+            return
+        path = Path(selected)
+        if path.name.casefold() != "leguys_race.json":
+            messagebox.showerror("Wrong file", "Choose the VISE scripts/.data/leguys_race.json file.")
+            return
+        race = self.races[index]
+        store = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        points = race["points"]
+        for key in [k for k in store if k.startswith(ROUTE_PREFIX)]:
+            del store[key]
+        store[ROUTE_PREFIX + "count"] = len(points)
+        for i, point in enumerate(points, 1):
+            store[ROUTE_PREFIX + str(i)] = ",".join(f"{float(value):.3f}" for value in point)
+        store[RACE_PREFIX + "name"] = race["name"]
+        store[RACE_PREFIX + "trigger"] = race.get("trigger", "manual")
+        store[RACE_PREFIX + "laps"] = int(race.get("laps", 1))
+        temp = path.with_name(path.name + ".leguys-tmp")
+        try:
+            temp.write_text(json.dumps(store, indent=2), encoding="utf-8")
+            temp.replace(path)
+        except OSError as exc:
+            temp.unlink(missing_ok=True)
+            messagebox.showerror("Export failed", str(exc))
+            return
+        self.storage_file = path
+        self.status.set(f"Exported '{race['name']}' to VISE storage. Close the game before exporting, then hot-reload or relaunch VISE.")
+        messagebox.showinfo("Race exported", self.status.get())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--storage-file", type=Path)
+    args = parser.parse_args()
+    RaceEditor(args.storage_file).mainloop()
+
+
+if __name__ == "__main__":
+    main()
