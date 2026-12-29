@@ -233,8 +233,8 @@ class Installer(tk.Tk):
             else "Le Guys will create only its script and its own small install record."
         )
         preview = (
-            f"Runtime: {detect_target(exe)}\\nRunner: {exe}\\n\\n"
-            f"Action: {mode}\\nLe Guys file: {target}\\n\\n"
+            f"Runtime: {detect_target(exe)}\nRunner: {exe}\n\n"
+            f"Action: {mode}\nLe Guys file: {target}\n\n"
             f"{saved_data_note} Existing VISE and other mods are left alone. Continue?"
         )
         if not messagebox.askyesno("Confirm Le Guys install/update", preview):
@@ -291,7 +291,7 @@ class Installer(tk.Tk):
 
         messagebox.showinfo(
             "Le Guys installed",
-            f"{'Updated' if is_update else 'Installed'} for {detect_target(exe)}.\\n\\n"
+            f"{'Updated' if is_update else 'Installed'} for {detect_target(exe)}.\n\n"
             "The script was replaced in place; no second Le Guys folder was created. "
             "Your saved route data was left in place. Restart the game or hot-reload the script in VISE."
         )
@@ -314,7 +314,7 @@ class Installer(tk.Tk):
             backup = Path(backup_text) if backup_text else None
             data_file = exe.parent / "scripts" / ".data" / "leguys_race.json"
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            messagebox.showerror("Install record damaged", f"Cannot safely uninstall because the install record is invalid:\\n{exc}")
+            messagebox.showerror("Install record damaged", f"Cannot safely uninstall because the install record is invalid:\n{exc}")
             return
 
         backup_root = (STATE_DIR / "backups" / record_path.stem).resolve()
@@ -323,14 +323,14 @@ class Installer(tk.Tk):
                 if backup.resolve().parent != backup_root or backup.name != f"{MOD_NAME}.original":
                     raise ValueError("The recorded backup path is outside Le Guys' own backup folder.")
             except (OSError, ValueError) as exc:
-                messagebox.showerror("Install record damaged", f"Cannot safely process the backup path:\\n{exc}")
+                messagebox.showerror("Install record damaged", f"Cannot safely process the backup path:\n{exc}")
                 return
 
         if not messagebox.askyesno(
             "Confirm complete uninstall",
-            "Remove Le Guys from this runner?\\n\\n"
-            f"Script: {target}\\n"
-            f"Saved route data: {data_file}\\n\\n"
+            "Remove Le Guys from this runner?\n\n"
+            f"Script: {target}\n"
+            f"Saved route data: {data_file}\n\n"
             "The Le Guys script, its saved route data, its installer record, and Le Guys' backup copy will be removed. "
             "If the installer backed up an older script at this exact path, that original will be restored. "
             "VISE and other mods will stay in place.",
@@ -361,7 +361,7 @@ class Installer(tk.Tk):
         except OSError as exc:
             messagebox.showerror(
                 "Uninstall incomplete",
-                f"Could not finish removing Le Guys:\\n{exc}\\n\\n"
+                f"Could not finish removing Le Guys:\n{exc}\n\n"
                 "Any remaining Le Guys file or backup was left for recovery.",
             )
             return
