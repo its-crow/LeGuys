@@ -275,6 +275,7 @@ class RaceEditor(tk.Tk):
             return
         selected = filedialog.asksaveasfilename(
             title="Select the VISE leguys_race.json storage file",
+            initialdir=str(self.storage_file.parent) if self.storage_file else str(APPDATA),
             initialfile=self.storage_file.name if self.storage_file else "leguys_race.json",
             defaultextension=".json",
             filetypes=[("VISE route storage", "*.json")],
