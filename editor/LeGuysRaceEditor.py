@@ -286,7 +286,14 @@ class RaceEditor(tk.Tk):
             messagebox.showerror("Wrong file", "Choose the VISE scripts/.data/leguys_race.json file.")
             return
         race = self.races[index]
-        store = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        try:
+            store = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Export failed", f"Could not read VISE storage:\n{exc}")
+            return
+        if not isinstance(store, dict):
+            messagebox.showerror("Export failed", "VISE storage must contain a JSON object.")
+            return
         points = race["points"]
         for key in [k for k in store if k.startswith(ROUTE_PREFIX)]:
             del store[key]
