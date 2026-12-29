@@ -23,6 +23,7 @@ local last_result = tonumber(vise.storage.get(RACE_PREFIX .. "last_time")) or 0.
 local best_result = tonumber(vise.storage.get(RACE_PREFIX .. "best_time")) or 0.0
 local status_text = "J: record route point | K: start route"
 local show_hud = true
+local last_notified_status = ""
 
 local function finite(n: number): boolean
     return n == n and n > -10000000.0 and n < 10000000.0
@@ -145,6 +146,13 @@ vise.on_tick(function(dt: number)
     end
     if vise.input.just_pressed("K") and vise.input.is_down("SHIFT") then
         cancel_race()
+    end
+
+    -- The DX12 custom HUD is unavailable when VISE is in frame-generation safe mode.
+    -- Mirror status changes through VISE's verified in-game subtitle path as a fallback.
+    if status_text ~= last_notified_status then
+        last_notified_status = status_text
+        pcall(vise.native.call, "VISE::_SHOW_SUBTITLE", "buf,i32->u32", status_text, 3000)
     end
 
     if race_state ~= "RACING" then
