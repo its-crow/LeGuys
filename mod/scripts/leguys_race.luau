@@ -9,11 +9,14 @@
 
 local Vehicle = require("vehicle_helpers")
 local GameUI = require("game_ui")
+local nav_available, WorldNav = pcall(require, "world_nav")
+local spawn_hooks_available, SpawnHooks = pcall(require, "spawn_hooks")
 
 local STORE_PREFIX = "leguys.route.v1."
 local RACE_PREFIX = "leguys.race.v1."
 local CHECKPOINT_RADIUS_M = 24.0
 local MAX_CHECKPOINTS = 128
+local GPS_ROUTE_SLOT = 6
 
 local route_count = math.floor(tonumber(vise.storage.get(STORE_PREFIX .. "count")) or 0)
 route_count = math.max(0, math.min(MAX_CHECKPOINTS, route_count))
@@ -33,6 +36,26 @@ local show_hud = true
 local last_notified_status = ""
 local route_markers_dirty = true
 local route_blips = {}
+local nav_guidance = tostring(vise.storage.get(RACE_PREFIX .. "nav_guidance") or "1") == "1"
+local close_traffic = tostring(vise.storage.get(RACE_PREFIX .. "close_traffic") or "1") == "1"
+local traffic_filter_token = nil
+local pit_stops = {}
+local pit_pending = false
+local pit_pending_name = ""
+local pit_pending_kind = ""
+local pit_pending_point = 0
+
+local stop_count = math.floor(tonumber(vise.storage.get(RACE_PREFIX .. "stops.count")) or 0)
+stop_count = math.max(0, math.min(128, stop_count))
+for i = 1, stop_count do
+    local prefix = RACE_PREFIX .. "stop." .. tostring(i) .. "."
+    local route_index = math.floor(tonumber(vise.storage.get(prefix .. "route_index")) or 0)
+    local stop_name = tostring(vise.storage.get(prefix .. "name") or "Pit stop")
+    local stop_kind = tostring(vise.storage.get(prefix .. "kind") or "Service / repair")
+    if route_index >= 1 and route_index <= MAX_CHECKPOINTS then
+        pit_stops[route_index] = { name = stop_name, kind = stop_kind }
+    end
+end
 
 local function finite(n: number): boolean
     return n == n and n > -10000000.0 and n < 10000000.0
@@ -60,6 +83,74 @@ local function clear_route_markers()
         pcall(GameUI.remove_blip, id)
     end
     route_blips = {}
+end
+
+local function set_navigation_target(index: number)
+    if not nav_guidance or not nav_available or index < 1 or index > route_count then
+        return
+    end
+    local valid, x, y, z = parse_point(index)
+    if valid then
+        pcall(WorldNav.stop_gps_route, GPS_ROUTE_SLOT)
+        local ok = pcall(WorldNav.start_gps_route, GPS_ROUTE_SLOT, x, y, z, {
+            color = WorldNav.COLORS.OBJECTIVE,
+        })
+        if not ok then
+            vise.log("LeGuys: GPS route update failed")
+        end
+    end
+end
+
+local function clear_navigation()
+    if nav_available then
+        pcall(WorldNav.stop_gps_route, GPS_ROUTE_SLOT)
+    end
+end
+
+local function point_segment_distance_sq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number
+    local dx, dy = bx - ax, by - ay
+    local length_sq = dx * dx + dy * dy
+    if length_sq < 0.001 then
+        dx, dy = px - ax, py - ay
+        return dx * dx + dy * dy
+    end
+    local t = math.max(0.0, math.min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+    local qx, qy = ax + t * dx, ay + t * dy
+    dx, dy = px - qx, py - qy
+    return dx * dx + dy * dy
+end
+
+local function spawn_is_on_course(req: any): boolean
+    if type(req) ~= "table" or not finite(tonumber(req.x) or 10000001.0) or not finite(tonumber(req.y) or 10000001.0) then
+        return false
+    end
+    local px, py = tonumber(req.x), tonumber(req.y)
+    for i = 1, route_count - 1 do
+        local a_ok, ax, ay = parse_point(i)
+        local b_ok, bx, by = parse_point(i + 1)
+        if a_ok and b_ok and point_segment_distance_sq(px, py, ax, ay, bx, by) <= 55.0 * 55.0 then
+            return true
+        end
+    end
+    return false
+end
+
+local function register_traffic_filter()
+    if traffic_filter_token ~= nil or not close_traffic or not spawn_hooks_available or not SpawnHooks.available() then
+        return
+    end
+    local ok, token = pcall(SpawnHooks.on_vehicle, function(req)
+        if race_state == "RACING" and close_traffic and spawn_is_on_course(req) then
+            return "block"
+        end
+        return nil
+    end, 10)
+    if ok and type(token) == "number" then
+        traffic_filter_token = token
+        vise.log("LeGuys: route traffic spawn filter ready (55m course corridor)")
+    else
+        vise.log("LeGuys: route traffic filter unavailable; normal traffic will continue")
+    end
 end
 
 local function refresh_route_markers()
@@ -179,6 +270,8 @@ local function start_race(from_start_gate: boolean?)
     completed_laps = 1
     next_checkpoint = if from_start_gate then 2 else 1
     race_time = 0.0
+    register_traffic_filter()
+    set_navigation_target(next_checkpoint)
     remove_board_prompt()
     route_markers_dirty = true
     status_text = string.format("%s started. Drive through the route.", race_name)
@@ -188,6 +281,7 @@ end
 local function cancel_race()
     if race_state == "RACING" then
         race_state = "READY"
+        clear_navigation()
         status_text = "Race cancelled."
         vise.log("LeGuys: race cancelled")
     end
@@ -195,6 +289,7 @@ end
 
 local function finish_race()
     race_state = "READY"
+    clear_navigation()
     last_result = race_time
     if best_result <= 0.0 or race_time < best_result then
         best_result = race_time
@@ -203,6 +298,23 @@ local function finish_race()
     vise.storage.set(RACE_PREFIX .. "last_time", last_result)
     status_text = string.format("%s finished! Time %.2f sec | Best %.2f sec", race_name, last_result, best_result)
     vise.log(string.format("LeGuys: finish time %.3f sec", race_time))
+end
+
+local function advance_checkpoint()
+    next_checkpoint += 1
+    if next_checkpoint > route_count then
+        if completed_laps < lap_count then
+            completed_laps += 1
+            next_checkpoint = 2
+            set_navigation_target(next_checkpoint)
+            status_text = string.format("Lap %d/%d", completed_laps, lap_count)
+        else
+            finish_race()
+        end
+    else
+        set_navigation_target(next_checkpoint)
+        status_text = string.format("Checkpoint %d/%d", next_checkpoint - 1, math.max(1, route_count - 1))
+    end
 end
 
 local function distance_sq(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number
@@ -249,6 +361,16 @@ vise.on_tick(function(dt: number)
         return
     end
 
+    if pit_pending then
+        status_text = string.format("PIT STOP — %s (%s) — press E when service is complete", pit_pending_name, pit_pending_kind)
+        if vise.input.just_pressed("E") then
+            pit_pending = false
+            status_text = "Pit stop complete. Rejoining the race."
+            advance_checkpoint()
+        end
+        return
+    end
+
     local veh = Vehicle.current_vehicle()
     if veh == nil then
         status_text = "Race paused: enter a vehicle or press Shift+K to cancel."
@@ -269,17 +391,15 @@ vise.on_tick(function(dt: number)
     end
 
     if distance_sq(x, y, z, cx, cy, cz) <= CHECKPOINT_RADIUS_M * CHECKPOINT_RADIUS_M then
-        next_checkpoint += 1
-        if next_checkpoint > route_count then
-            if completed_laps < lap_count then
-                completed_laps += 1
-                next_checkpoint = 2
-                status_text = string.format("Lap %d/%d", completed_laps, lap_count)
-            else
-                finish_race()
-            end
+        local stop = pit_stops[next_checkpoint]
+        if stop ~= nil then
+            pit_pending = true
+            pit_pending_name = stop.name
+            pit_pending_kind = stop.kind
+            pit_pending_point = next_checkpoint
+            status_text = string.format("PIT STOP — %s (%s) — press E when service is complete", pit_pending_name, pit_pending_kind)
         else
-            status_text = string.format("Checkpoint %d/%d", next_checkpoint - 1, math.max(1, route_count - 1))
+            advance_checkpoint()
         end
     end
 end)
