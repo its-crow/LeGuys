@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import webbrowser
@@ -122,7 +123,8 @@ class Installer(tk.Tk):
         ttk.Button(buttons, text="Check setup", command=self._check).pack(side="left")
         ttk.Button(buttons, text="How to install VISE", command=self._vise_help).pack(side="left", padx=8)
         ttk.Button(buttons, text="Install / Update Le Guys", command=self._install).pack(side="left", padx=8)
-        ttk.Button(buttons, text="Uninstall Le Guys", command=self._uninstall).pack(side="left")
+        ttk.Button(buttons, text="Open Race Editor", command=self._open_race_editor).pack(side="left")
+        ttk.Button(buttons, text="Uninstall Le Guys", command=self._uninstall).pack(side="left", padx=(8, 0))
         install.columnconfigure(0, weight=1)
 
         ttk.Label(settings, text="Race settings are edited in-game. The race editor will let you create, name, save, and test routes.", wraplength=620).pack(anchor="w")
@@ -137,6 +139,24 @@ class Installer(tk.Tk):
             self.runner.set(chosen)
             self.target.set(detect_target(Path(chosen)))
             self._check()
+
+    def _open_race_editor(self) -> None:
+        if getattr(sys, "frozen", False):
+            editor = Path(sys.executable).resolve().with_name("LeGuys-Race-Editor.exe")
+            command = [str(editor)]
+        else:
+            editor = Path(__file__).resolve().parents[1] / "editor" / "LeGuysRaceEditor.py"
+            command = [sys.executable, str(editor)]
+        if not editor.is_file():
+            messagebox.showerror("Race Editor missing", f"Le Guys Race Editor was not found:\\n{editor}\\n\\nDownload the complete Le Guys package again.")
+            return
+        raw = self.runner.get().strip().strip('"')
+        if raw and Path(raw).is_file():
+            command.extend(["--storage-file", str(Path(raw).resolve().parent / "scripts" / ".data" / "leguys_race.json")])
+        try:
+            subprocess.Popen(command, cwd=str(editor.parent))
+        except OSError as exc:
+            messagebox.showerror("Race Editor could not start", str(exc))
 
     def _selected(self) -> Path | None:
         raw = self.runner.get().strip().strip('"')
@@ -352,6 +372,8 @@ class Installer(tk.Tk):
                 except OSError:
                     pass
             record_path.unlink(missing_ok=True)
+            if not any(MANIFEST_DIR.glob("*.json")):
+                (STATE_DIR / "races.json").unlink(missing_ok=True)
 
             for folder in (data_file.parent, record_path.parent, STATE_DIR / "backups", STATE_DIR):
                 try:
