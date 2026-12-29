@@ -8,6 +8,7 @@
 -- recovered without relying on filesystem access from the script sandbox.
 
 local Vehicle = require("vehicle_helpers")
+local GameUI = require("game_ui")
 
 local STORE_PREFIX = "leguys.route.v1."
 local RACE_PREFIX = "leguys.race.v1."
@@ -24,6 +25,8 @@ local best_result = tonumber(vise.storage.get(RACE_PREFIX .. "best_time")) or 0.
 local status_text = "J: record route point | K: start route"
 local show_hud = true
 local last_notified_status = ""
+local route_markers_dirty = true
+local route_blips = {}
 
 local function finite(n: number): boolean
     return n == n and n > -10000000.0 and n < 10000000.0
@@ -44,6 +47,45 @@ end
 
 local function save_point(i: number, x: number, y: number, z: number)
     vise.storage.set(STORE_PREFIX .. tostring(i), string.format("%.3f,%.3f,%.3f", x, y, z))
+end
+
+local function clear_route_markers()
+    for _, id in ipairs(route_blips) do
+        pcall(GameUI.remove_blip, id)
+    end
+    route_blips = {}
+end
+
+local function refresh_route_markers()
+    clear_route_markers()
+    if route_count == 0 or not vise.native.available() then
+        return
+    end
+    for i = 1, route_count do
+        local valid, x, y, z = parse_point(i)
+        if valid then
+            local label
+            if route_count == 1 then
+                label = "LE GUYS START / FINISH"
+            elseif i == 1 then
+                label = "LE GUYS START"
+            elseif i == route_count then
+                label = "LE GUYS FINISH"
+            else
+                label = string.format("LE GUYS CHECKPOINT %d", i - 1)
+            end
+            -- The waypoint-style blip is the supported world-visible route marker.
+            local ok, id = pcall(GameUI.blip, {
+                coords = { x = x, y = y, z = z },
+                text = label,
+            })
+            if ok and type(id) == "number" then
+                table.insert(route_blips, id)
+            else
+                vise.log(string.format("LeGuys: route marker %d could not be created", i))
+            end
+        end
+    end
 end
 
 local function record_checkpoint()
@@ -67,6 +109,7 @@ local function record_checkpoint()
     end
     route_count += 1
     save_point(route_count, x, y, z)
+    route_markers_dirty = true
     vise.storage.set(STORE_PREFIX .. "count", route_count)
     status_text = string.format("Checkpoint %d recorded. Drive to the next route point and press J.", route_count)
     vise.log(string.format("LeGuys: recorded checkpoint %d at %.1f, %.1f, %.1f", route_count, x, y, z))
@@ -81,6 +124,7 @@ local function clear_route()
         vise.storage.set(STORE_PREFIX .. tostring(i), "")
     end
     route_count = 0
+    route_markers_dirty = true
     vise.storage.set(STORE_PREFIX .. "count", 0)
     status_text = "Route cleared."
     vise.log("LeGuys: route cleared")
@@ -135,6 +179,12 @@ local function distance_sq(ax: number, ay: number, az: number, bx: number, by: n
 end
 
 vise.on_tick(function(dt: number)
+    GameUI.update()
+    if route_markers_dirty then
+        route_markers_dirty = false
+        refresh_route_markers()
+    end
+
     if vise.input.just_pressed("J") then
         record_checkpoint()
     end
@@ -230,6 +280,8 @@ vise.ui.on_menu(function()
 end)
 
 vise.on_unload(function()
+    clear_route_markers()
+    GameUI.close_all()
     if race_state == "RACING" then
         vise.log("LeGuys: script unloaded during race; runtime state discarded")
     end
