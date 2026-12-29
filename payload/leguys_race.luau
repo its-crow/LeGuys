@@ -22,6 +22,12 @@ local next_checkpoint = 1
 local race_time = 0.0
 local last_result = tonumber(vise.storage.get(RACE_PREFIX .. "last_time")) or 0.0
 local best_result = tonumber(vise.storage.get(RACE_PREFIX .. "best_time")) or 0.0
+local race_name = tostring(vise.storage.get(RACE_PREFIX .. "name") or "Untitled race")
+local trigger_mode = tostring(vise.storage.get(RACE_PREFIX .. "trigger") or "manual")
+local lap_count = math.max(1, math.min(99, math.floor(tonumber(vise.storage.get(RACE_PREFIX .. "laps")) or 1)))
+local completed_laps = 1
+local board_prompt = nil
+local pending_board_start = false
 local status_text = "J: record route point | K: start route"
 local show_hud = true
 local last_notified_status = ""
@@ -130,7 +136,28 @@ local function clear_route()
     vise.log("LeGuys: route cleared")
 end
 
-local function start_race()
+local function remove_board_prompt()
+    if board_prompt ~= nil then
+        pcall(vise.gameui.prompt_hide, board_prompt)
+        board_prompt = nil
+    end
+end
+
+local function ensure_board_prompt()
+    if race_state ~= "READY" or trigger_mode ~= "start_line" or route_count < 2 or board_prompt ~= nil then
+        return
+    end
+    local valid, x, y, z = parse_point(1)
+    if not valid then
+        return
+    end
+    local ok, handle = pcall(GameUI.prompt_at, x, y, z + 1.0, "LE GUYS — " .. race_name .. " — START")
+    if ok and handle ~= nil then
+        board_prompt = handle
+    end
+end
+
+local function start_race(from_start_gate: boolean?)
     if race_state ~= "READY" then
         status_text = "A race is already active."
         return
@@ -147,10 +174,13 @@ local function start_race()
         end
     end
     race_state = "RACING"
-    next_checkpoint = 1
+    completed_laps = 1
+    next_checkpoint = if from_start_gate then 2 else 1
     race_time = 0.0
-    status_text = "Race started. Drive through checkpoint 1."
-    vise.log(string.format("LeGuys: race started with %d checkpoints", route_count))
+    remove_board_prompt()
+    route_markers_dirty = true
+    status_text = string.format("%s started. Drive through the route.", race_name)
+    vise.log(string.format("LeGuys: race '%s' started with %d points, laps=%d", race_name, route_count, lap_count))
 end
 
 local function cancel_race()
@@ -169,7 +199,7 @@ local function finish_race()
         vise.storage.set(RACE_PREFIX .. "best_time", best_result)
     end
     vise.storage.set(RACE_PREFIX .. "last_time", last_result)
-    status_text = string.format("FINISH! Time %.2f sec | Best %.2f sec", last_result, best_result)
+    status_text = string.format("%s finished! Time %.2f sec | Best %.2f sec", race_name, last_result, best_result)
     vise.log(string.format("LeGuys: finish time %.3f sec", race_time))
 end
 
@@ -180,6 +210,11 @@ end
 
 vise.on_tick(function(dt: number)
     GameUI.update()
+    if pending_board_start then
+        pending_board_start = false
+        start_race(true)
+    end
+    ensure_board_prompt()
     if route_markers_dirty then
         route_markers_dirty = false
         refresh_route_markers()
@@ -189,7 +224,7 @@ vise.on_tick(function(dt: number)
         record_checkpoint()
     end
     if vise.input.just_pressed("K") then
-        start_race()
+        start_race(false)
     end
     if vise.input.just_pressed("L") and vise.input.is_down("SHIFT") then
         clear_route()
@@ -234,9 +269,15 @@ vise.on_tick(function(dt: number)
     if distance_sq(x, y, z, cx, cy, cz) <= CHECKPOINT_RADIUS_M * CHECKPOINT_RADIUS_M then
         next_checkpoint += 1
         if next_checkpoint > route_count then
-            finish_race()
+            if completed_laps < lap_count then
+                completed_laps += 1
+                next_checkpoint = 2
+                status_text = string.format("Lap %d/%d", completed_laps, lap_count)
+            else
+                finish_race()
+            end
         else
-            status_text = string.format("Checkpoint %d/%d", next_checkpoint - 1, route_count)
+            status_text = string.format("Checkpoint %d/%d", next_checkpoint - 1, math.max(1, route_count - 1))
         end
     end
 end)
@@ -247,7 +288,7 @@ vise.ui.on_hud(function()
     end
     local label = status_text
     if race_state == "RACING" then
-        label = string.format("LE GUYS  |  CP %d/%d  |  %.2f s", next_checkpoint, route_count, race_time)
+        label = string.format("%s  |  LAP %d/%d  |  CP %d/%d  |  %.2f s", race_name, completed_laps, lap_count, next_checkpoint, route_count, race_time)
     end
     vise.ui.draw_rect(22, 28, 470, 58, 0.04, 0.06, 0.10, 0.82, 6.0)
     vise.ui.draw_text(36, 37, "LE GUYS  •  ROUTE PROTOTYPE", 0.25, 0.90, 0.72, 1.0)
@@ -282,6 +323,7 @@ end)
 vise.on_unload(function()
     clear_route_markers()
     GameUI.close_all()
+    remove_board_prompt()
     if race_state == "RACING" then
         vise.log("LeGuys: script unloaded during race; runtime state discarded")
     end
