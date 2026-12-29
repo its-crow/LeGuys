@@ -100,8 +100,9 @@ class RaceEditor(tk.Tk):
         ttk.Checkbutton(options, text="Block new traffic spawns near course", variable=self.close_traffic).pack(side="left", padx=(10, 0))
         scene = ttk.Frame(form)
         scene.grid(row=4, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        ttk.Checkbutton(scene, text="Place barricades at route points", variable=self.barricades).pack(side="left")
-        ttk.Checkbutton(scene, text="Add police / emergency staging", variable=self.police).pack(side="left", padx=(10, 0))
+        ttk.Checkbutton(scene, text="Plan barricades at route points", variable=self.barricades).pack(side="left")
+        ttk.Checkbutton(scene, text="Plan police / emergency staging", variable=self.police).pack(side="left", padx=(10, 0))
+        ttk.Label(form, text="Scene presets are saved with the race; streamed barrier and vehicle assets are the next integration step.", wraplength=690).grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
         form.columnconfigure(1, weight=1)
 
         content = ttk.Panedwindow(right, orient="horizontal")
