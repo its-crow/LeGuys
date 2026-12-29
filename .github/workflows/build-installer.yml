@@ -55,3 +55,18 @@ jobs:
           files: |
             dist/LeGuys-LMB-0.8.1.zip
             dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
+
+      - name: Publish build33b2 release
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Publish build33b2'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build33b2
+          name: build33b2
+          target_commitish: ${{ github.sha }}
+          body: |
+            Le Guys build 33b2 for LMB 0.8.1 and 0.9.1.
+
+            Includes the installer, external race editor, route GPS guidance, named pit stops, and safer uninstall recovery.
+          files: |
+            dist/LeGuys-LMB-0.8.1.zip
+            dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
