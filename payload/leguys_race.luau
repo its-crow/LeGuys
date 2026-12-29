@@ -151,7 +151,9 @@ local function ensure_board_prompt()
     if not valid then
         return
     end
-    local ok, handle = pcall(GameUI.prompt_at, x, y, z + 1.0, "LE GUYS — " .. race_name .. " — START")
+    local ok, handle = pcall(GameUI.prompt_at, x, y, z + 1.0, "LE GUYS — " .. race_name .. " — START", function()
+        pending_board_start = true
+    end)
     if ok and handle ~= nil then
         board_prompt = handle
     end
@@ -288,7 +290,7 @@ vise.ui.on_hud(function()
     end
     local label = status_text
     if race_state == "RACING" then
-        label = string.format("%s  |  LAP %d/%d  |  CP %d/%d  |  %.2f s", race_name, completed_laps, lap_count, next_checkpoint, route_count, race_time)
+        label = string.format("%s  |  LAP %d/%d  |  CP %d/%d  |  %.2f s", race_name, completed_laps, lap_count, math.max(1, next_checkpoint - 1), math.max(1, route_count - 1), race_time)
     end
     vise.ui.draw_rect(22, 28, 470, 58, 0.04, 0.06, 0.10, 0.82, 6.0)
     vise.ui.draw_text(36, 37, "LE GUYS  •  ROUTE PROTOTYPE", 0.25, 0.90, 0.72, 1.0)
