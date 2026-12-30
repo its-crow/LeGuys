@@ -1,4 +1,4 @@
-name: Build Le Guys LMB packages
+name: Build Le Guys packages
 
 on:
   workflow_dispatch:
@@ -31,15 +31,19 @@ jobs:
       - name: Build version-labeled packages
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist/package-081, dist/package-091 | Out-Null
+          New-Item -ItemType Directory -Force dist/package-081, dist/package-091, dist/package-test | Out-Null
           Copy-Item dist/LeGuys-Installer.exe dist/package-081/LeGuys-Installer.exe
           Copy-Item dist/LeGuys-Installer.exe dist/package-091/LeGuys-Installer.exe
           Copy-Item dist/LeGuys-Race-Editor.exe dist/package-081/LeGuys-Race-Editor.exe
           Copy-Item dist/LeGuys-Race-Editor.exe dist/package-091/LeGuys-Race-Editor.exe
           Copy-Item distribution/LMB-0.8.1/README.txt dist/package-081/README.txt
           Copy-Item distribution/LMB-0.9.1/README.txt dist/package-091/README.txt
+          Copy-Item dist/LeGuys-Installer.exe dist/package-test/LeGuys-Installer.exe
+          Copy-Item dist/LeGuys-Race-Editor.exe dist/package-test/LeGuys-Race-Editor.exe
+          Copy-Item distribution/LeGuys-Test/README.txt dist/package-test/README.txt
           Compress-Archive -Path dist/package-081/* -DestinationPath dist/LeGuys-LMB-0.8.1.zip -Force
           Compress-Archive -Path dist/package-091/* -DestinationPath dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip -Force
+          Compress-Archive -Path dist/package-test/* -DestinationPath dist/LeGuys-Test-build37.zip -Force
       - name: Upload download packages
         uses: actions/upload-artifact@v4
         with:
@@ -47,6 +51,7 @@ jobs:
           path: |
             dist/LeGuys-LMB-0.8.1.zip
             dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
+            dist/LeGuys-Test-build37.zip
           if-no-files-found: error
       - name: Publish tagged release assets
         if: startsWith(github.ref, 'refs/tags/')
@@ -112,3 +117,19 @@ jobs:
             Fixes complete uninstall. Older Le Guys backups are kept out of the active scripts folder, and recognized leftover Le Guys scripts can be removed even if an older installer deleted its install record. Unrelated scripts and VISE are left alone.
           files: |
             dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
+
+      - name: Publish Le Guys first test release
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Publish build37'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build37
+          name: Le Guys — First Test (build37)
+          target_commitish: ${{ github.sha }}
+          body: |
+            First test package for the standalone Le Guys race creator prototype.
+
+            The current test target is LMB 0.9.1 from Americas Launcher. Le Guys is its own project, not an LMB component. LarpCity and other VISE runners are not verified in this test release.
+
+            Includes the Windows installer, external race editor, and test README. Adds rotating installer/editor logs under %APPDATA%\\LeGuys\\logs and runtime messages through VISE's vise.log. Review logs before sharing because they can include file paths and route coordinates.
+          files: |
+            dist/LeGuys-Test-build37.zip
