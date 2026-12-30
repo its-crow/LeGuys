@@ -1,0 +1,1 @@
+{"schema_version":1,"repository":"its-crow/LeGuys","name":"LeGuys","script":"payload/leguys_race.luau","filename":"leguys_race.luau","install_to":"scripts","runners":["lmb","larpcity","custom"],"clean_data":["appdata/LeGuys/races.json","runner/scripts/.data/leguys_race.json"]}
