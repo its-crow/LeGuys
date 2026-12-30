@@ -1,5 +1,6 @@
 -- Le Guys route recorder and checkpoint race prototype.
 -- VISE Luau mod for GTA VI build 1.0.2.1.
+local BUILD_ID = "0.1.0"
 -- Controls: Ctrl+Shift+J records a checkpoint at the current vehicle position.
 --           Ctrl+Shift+R starts the recorded checkpoint route.
 --           Ctrl+Shift+L clears the recorded route (confirmation required in menu).

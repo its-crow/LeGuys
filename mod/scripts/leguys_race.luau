@@ -1,8 +1,10 @@
 -- Le Guys route recorder and checkpoint race prototype.
 -- VISE Luau mod for GTA VI build 1.0.2.1.
--- Controls: J records a checkpoint at the current vehicle position.
---           K starts the recorded checkpoint route.
---           L clears the recorded route (confirmation required in menu).
+local BUILD_ID = "0.1.0"
+-- Controls: Ctrl+Shift+J records a checkpoint at the current vehicle position.
+--           Ctrl+Shift+R starts the recorded checkpoint route.
+--           Ctrl+Shift+L clears the recorded route (confirmation required in menu).
+-- Race controls are deliberately chorded so they do not consume ManCap keys.
 --
 -- Route points are stored as independent keys so the route can be edited and
 -- recovered without relying on filesystem access from the script sandbox.
@@ -188,20 +190,24 @@ end
 local function record_checkpoint()
     if race_state ~= "READY" then
         status_text = "Finish or cancel the active race before editing the route."
+        vise.log("LeGuys: checkpoint rejected while a race is active")
         return
     end
     local veh = Vehicle.current_vehicle()
     if veh == nil then
         status_text = "Get in the race car to record a checkpoint."
+        vise.log("LeGuys: checkpoint rejected because player is not in a vehicle")
         return
     end
     local ok, x, y, z = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
     if not ok or not finite(x) or not finite(y) or not finite(z) then
         status_text = "Could not read vehicle position."
+        vise.log("LeGuys: checkpoint rejected because vehicle coordinates could not be read")
         return
     end
     if route_count >= MAX_CHECKPOINTS then
         status_text = "Route is full (128 checkpoints)."
+        vise.log("LeGuys: checkpoint rejected because route reached 128 points")
         return
     end
     route_count += 1
@@ -253,16 +259,19 @@ end
 local function start_race(from_start_gate: boolean?)
     if race_state ~= "READY" then
         status_text = "A race is already active."
+        vise.log("LeGuys: race start rejected because another race is active")
         return
     end
     if route_count < 2 then
         status_text = "Record at least two route points first."
+        vise.log("LeGuys: race start rejected because route has fewer than two points")
         return
     end
     for i = 1, route_count do
         local ok = parse_point(i)
         if not ok then
             status_text = string.format("Route checkpoint %d is missing or damaged.", i)
+            vise.log(string.format("LeGuys: race start rejected because route point %d is invalid", i))
             return
         end
     end
@@ -334,16 +343,17 @@ vise.on_tick(function(dt: number)
         refresh_route_markers()
     end
 
-    if vise.input.just_pressed("J") then
+    local race_modifier = vise.input.is_down("CTRL") and vise.input.is_down("SHIFT")
+    if race_modifier and vise.input.just_pressed("J") then
         record_checkpoint()
     end
-    if vise.input.just_pressed("K") then
+    if race_modifier and vise.input.just_pressed("R") then
         start_race(false)
     end
-    if vise.input.just_pressed("L") and vise.input.is_down("SHIFT") then
+    if race_modifier and vise.input.just_pressed("L") then
         clear_route()
     end
-    if vise.input.just_pressed("K") and vise.input.is_down("SHIFT") then
+    if race_modifier and vise.input.just_pressed("K") then
         cancel_race()
     end
 
@@ -366,6 +376,7 @@ vise.on_tick(function(dt: number)
         if vise.input.just_pressed("E") then
             pit_pending = false
             status_text = "Pit stop complete. Rejoining the race."
+            vise.log(string.format("LeGuys: pit stop complete at point %d", pit_pending_point))
             advance_checkpoint()
         end
         return
@@ -373,7 +384,7 @@ vise.on_tick(function(dt: number)
 
     local veh = Vehicle.current_vehicle()
     if veh == nil then
-        status_text = "Race paused: enter a vehicle or press Shift+K to cancel."
+        status_text = "Race paused: enter a vehicle or press Ctrl+Shift+K to cancel."
         return
     end
 
@@ -386,7 +397,7 @@ vise.on_tick(function(dt: number)
 
     local valid, cx, cy, cz = parse_point(next_checkpoint)
     if not valid then
-        status_text = "Route data error. Press Shift+K to cancel."
+        status_text = "Route data error. Press Ctrl+Shift+K to cancel."
         return
     end
 
@@ -398,6 +409,7 @@ vise.on_tick(function(dt: number)
             pit_pending_kind = stop.kind
             pit_pending_point = next_checkpoint
             status_text = string.format("PIT STOP — %s (%s) — press E when service is complete", pit_pending_name, pit_pending_kind)
+            vise.log(string.format("LeGuys: entered pit stop '%s' (%s) at point %d", pit_pending_name, pit_pending_kind, pit_pending_point))
         else
             advance_checkpoint()
         end
@@ -422,16 +434,16 @@ vise.ui.on_menu(function()
         vise.ui.text("Route points: " .. tostring(route_count) .. " / " .. tostring(MAX_CHECKPOINTS))
         vise.ui.text("Last: " .. string.format("%.2f sec", last_result) .. "  |  Best: " .. string.format("%.2f sec", best_result))
         vise.ui.separator()
-        if vise.ui.button("Record checkpoint (J)") then
+        if vise.ui.button("Record checkpoint (Ctrl+Shift+J)") then
             record_checkpoint()
         end
-        if vise.ui.button("Start checkpoint race (K)") then
+        if vise.ui.button("Start checkpoint race (Ctrl+Shift+R)") then
             start_race()
         end
-        if vise.ui.button("Cancel race (Shift+K)") then
+        if vise.ui.button("Cancel race (Ctrl+Shift+K)") then
             cancel_race()
         end
-        if vise.ui.button("Clear route (Shift+L)") then
+        if vise.ui.button("Clear route (Ctrl+Shift+L)") then
             clear_route()
         end
         local next_show, changed = vise.ui.checkbox("Show race HUD", show_hud)
@@ -451,4 +463,18 @@ vise.on_unload(function()
     end
 end)
 
-vise.log("LeGuys: route recorder/checkpoint timer loaded")
+if not nav_available then
+    vise.log("LeGuys: optional world_nav module unavailable; GPS route guidance may be limited")
+end
+if not spawn_hooks_available then
+    vise.log("LeGuys: optional spawn_hooks module unavailable; traffic spawn filtering is unavailable")
+end
+vise.log(string.format(
+    "LeGuys: loaded name='%s' route_points=%d trigger=%s laps=%d nav_guidance=%s close_traffic=%s",
+    race_name,
+    route_count,
+    trigger_mode,
+    lap_count,
+    tostring(nav_guidance),
+    tostring(close_traffic)
+))
