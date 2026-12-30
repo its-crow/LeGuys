@@ -1,4 +1,5 @@
 LE GUYS — FIRST TEST RELEASE (build37)
+Release ID: build37.
 
 This is an early test package for the Le Guys race creator prototype. Le Guys is a standalone project; it is not an LMB component. This package is currently aimed at testing with LMB 0.9.1 from Americas Launcher. LarpCity and other runners have not been verified in this test release.
 
