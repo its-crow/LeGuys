@@ -1,8 +1,9 @@
 -- Le Guys route recorder and checkpoint race prototype.
 -- VISE Luau mod for GTA VI build 1.0.2.1.
--- Controls: J records a checkpoint at the current vehicle position.
---           K starts the recorded checkpoint route.
---           L clears the recorded route (confirmation required in menu).
+-- Controls: Ctrl+Shift+J records a checkpoint at the current vehicle position.
+--           Ctrl+Shift+R starts the recorded checkpoint route.
+--           Ctrl+Shift+L clears the recorded route (confirmation required in menu).
+-- Race controls are deliberately chorded so they do not consume ManCap keys.
 --
 -- Route points are stored as independent keys so the route can be edited and
 -- recovered without relying on filesystem access from the script sandbox.
@@ -341,16 +342,17 @@ vise.on_tick(function(dt: number)
         refresh_route_markers()
     end
 
-    if vise.input.just_pressed("J") then
+    local race_modifier = vise.input.is_down("CTRL") and vise.input.is_down("SHIFT")
+    if race_modifier and vise.input.just_pressed("J") then
         record_checkpoint()
     end
-    if vise.input.just_pressed("K") then
+    if race_modifier and vise.input.just_pressed("R") then
         start_race(false)
     end
-    if vise.input.just_pressed("L") and vise.input.is_down("SHIFT") then
+    if race_modifier and vise.input.just_pressed("L") then
         clear_route()
     end
-    if vise.input.just_pressed("K") and vise.input.is_down("SHIFT") then
+    if race_modifier and vise.input.just_pressed("K") then
         cancel_race()
     end
 
@@ -381,7 +383,7 @@ vise.on_tick(function(dt: number)
 
     local veh = Vehicle.current_vehicle()
     if veh == nil then
-        status_text = "Race paused: enter a vehicle or press Shift+K to cancel."
+        status_text = "Race paused: enter a vehicle or press Ctrl+Shift+K to cancel."
         return
     end
 
@@ -394,7 +396,7 @@ vise.on_tick(function(dt: number)
 
     local valid, cx, cy, cz = parse_point(next_checkpoint)
     if not valid then
-        status_text = "Route data error. Press Shift+K to cancel."
+        status_text = "Route data error. Press Ctrl+Shift+K to cancel."
         return
     end
 
@@ -431,16 +433,16 @@ vise.ui.on_menu(function()
         vise.ui.text("Route points: " .. tostring(route_count) .. " / " .. tostring(MAX_CHECKPOINTS))
         vise.ui.text("Last: " .. string.format("%.2f sec", last_result) .. "  |  Best: " .. string.format("%.2f sec", best_result))
         vise.ui.separator()
-        if vise.ui.button("Record checkpoint (J)") then
+        if vise.ui.button("Record checkpoint (Ctrl+Shift+J)") then
             record_checkpoint()
         end
-        if vise.ui.button("Start checkpoint race (K)") then
+        if vise.ui.button("Start checkpoint race (Ctrl+Shift+R)") then
             start_race()
         end
-        if vise.ui.button("Cancel race (Shift+K)") then
+        if vise.ui.button("Cancel race (Ctrl+Shift+K)") then
             cancel_race()
         end
-        if vise.ui.button("Clear route (Shift+L)") then
+        if vise.ui.button("Clear route (Ctrl+Shift+L)") then
             clear_route()
         end
         local next_show, changed = vise.ui.checkbox("Show race HUD", show_hud)
