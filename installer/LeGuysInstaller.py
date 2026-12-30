@@ -36,6 +36,15 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def is_leguys_script(path: Path) -> bool:
+    """Recognize an older Le Guys copy so uninstall does not reactivate it."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore").casefold()
+    except OSError:
+        return False
+    return "leguys.route.v1." in text and "leguys.race.v1." in text
+
+
 def payload_path() -> Path:
     # PyInstaller puts bundled data in _MEIPASS; source runs from the repository.
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
@@ -349,6 +358,19 @@ class Installer(tk.Tk):
 
         edited_install = target.is_file() and installed_hash and sha256(target) != installed_hash
         recovery_file = STATE_DIR / "recovery" / record_path.stem / f"{MOD_NAME}.pre-uninstall"
+        backup_is_leguys = backup is not None and backup.is_file() and is_leguys_script(backup)
+        old_leguys_recovery = STATE_DIR / "recovery" / record_path.stem / f"{MOD_NAME}.previous-leguys"
+        restore_backup = backup is not None and backup.is_file() and not backup_is_leguys
+
+        if backup_is_leguys:
+            restore_note = (
+                " An older Le Guys copy was found in the backup. It will be saved under AppData\\LeGuys\\recovery, "
+                "not restored as an active script."
+            )
+        elif restore_backup:
+            restore_note = " The non-Le Guys script that existed before installation will be restored."
+        else:
+            restore_note = " No prior script will be restored."
 
         if not messagebox.askyesno(
             "Confirm complete uninstall",
@@ -356,7 +378,7 @@ class Installer(tk.Tk):
             f"Script: {target}\n"
             f"Saved route data: {data_file}\n\n"
             "The Le Guys script, its saved route data, its installer record, and Le Guys' backup copy will be removed. "
-            "If the installer backed up an older script at this exact path, that original will be restored. "
+            + restore_note
             + (f"The installed script has changed since install, so a recovery copy will be saved first at:\n{recovery_file}\n\n" if edited_install else "")
             + "VISE and other mods will stay in place.",
         ):
@@ -366,7 +388,12 @@ class Installer(tk.Tk):
             if edited_install:
                 recovery_file.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(target, recovery_file)
-            if backup is not None and backup.is_file():
+            if backup_is_leguys:
+                old_leguys_recovery.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(backup, old_leguys_recovery)
+                if target.is_file():
+                    target.unlink()
+            elif restore_backup:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(backup, target)
             elif target.is_file():
@@ -399,8 +426,10 @@ class Installer(tk.Tk):
         messagebox.showinfo(
             "Le Guys removed",
             "Le Guys was removed completely. Its script, saved route data, and installer backup were removed. "
-            "Any older script that existed before Le Guys was restored. VISE and other mods were left alone."
-            + (f" An edited script copy was preserved at {recovery_file}." if edited_install else ""),
+            + (" The non-Le Guys script that existed before Le Guys was restored." if restore_backup else "")
+            + (f" An older Le Guys copy was preserved at {old_leguys_recovery}." if backup_is_leguys else "")
+            + (f" The edited installed script was preserved at {recovery_file}." if edited_install else "")
+            + " VISE and other mods were left alone.",
         )
 
 if __name__ == "__main__":
