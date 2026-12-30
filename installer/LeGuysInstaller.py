@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import webbrowser
 from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -26,6 +28,30 @@ MOD_RELATIVE = Path("scripts") / "leguys_race.luau"
 MOD_NAME = "leguys_race.luau"
 SUPPORTED_BUILD = "1.0.2.1"
 VISE_RELEASES_URL = "https://github.com/letilav0/VISE/releases/latest"
+LOG_DIR = STATE_DIR / "logs"
+
+
+def configure_logging() -> logging.Logger:
+    logger = logging.getLogger("leguys.installer")
+    logger.setLevel(logging.INFO)
+    if logger.handlers:
+        return logger
+    log_path = LOG_DIR / "installer.log"
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(log_path, maxBytes=2_000_000, backupCount=4, encoding="utf-8")
+    except OSError:
+        fallback_dir = Path(tempfile.gettempdir()) / "LeGuys" / "logs"
+        fallback_dir.mkdir(parents=True, exist_ok=True)
+        log_path = fallback_dir / "installer.log"
+        handler = RotatingFileHandler(log_path, maxBytes=2_000_000, backupCount=4, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logger.addHandler(handler)
+    logger.info("Installer started; log file: %s", log_path)
+    return logger
+
+
+LOGGER = configure_logging()
 
 
 def sha256(path: Path) -> str:
@@ -105,7 +131,24 @@ class Installer(tk.Tk):
         self.runner = tk.StringVar()
         self.target = tk.StringVar(value="Detect automatically")
         self.status = tk.StringVar(value="Choose the runner executable used to launch the game.")
+        self.report_callback_exception = self._report_callback_exception
         self._build_ui()
+
+    def _report_callback_exception(self, exc, value, tb) -> None:
+        LOGGER.error("Unhandled installer UI error", exc_info=(exc, value, tb))
+        messagebox.showerror("Le Guys installer error", f"Something unexpected failed. Details are in:\n{LOG_DIR / 'installer.log'}")
+
+    def _open_logs(self) -> None:
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            if hasattr(os, "startfile"):
+                os.startfile(str(LOG_DIR))
+            else:
+                subprocess.Popen(["explorer", str(LOG_DIR)])
+            LOGGER.info("Opened diagnostic log folder")
+        except OSError:
+            LOGGER.exception("Could not open diagnostic log folder")
+            messagebox.showinfo("Diagnostic logs", f"Installer log: {LOG_DIR / 'installer.log'}")
 
     def _build_ui(self) -> None:
         root = ttk.Frame(self, padding=20)
@@ -138,6 +181,8 @@ class Installer(tk.Tk):
 
         ttk.Label(settings, text="Race settings are edited in-game. The race editor will let you create, name, save, and test routes.", wraplength=620).pack(anchor="w")
         ttk.Label(settings, text="The installer does not change game files, saves, or other mods.", wraplength=620).pack(anchor="w", pady=(10, 0))
+        ttk.Button(settings, text="Open diagnostic logs", command=self._open_logs).pack(anchor="w", pady=(16, 4))
+        ttk.Label(settings, text=f"Installer log folder: {LOG_DIR}", wraplength=620).pack(anchor="w")
 
     def _choose_runner(self) -> None:
         chosen = filedialog.askopenfilename(
@@ -145,6 +190,7 @@ class Installer(tk.Tk):
             filetypes=[("Runner executable", "*.exe"), ("All files", "*.*")],
         )
         if chosen:
+            LOGGER.info("Runner selected: %s", chosen)
             self.runner.set(chosen)
             self.target.set(detect_target(Path(chosen)))
             self._check()
@@ -163,8 +209,10 @@ class Installer(tk.Tk):
         if raw and Path(raw).is_file():
             command.extend(["--storage-file", str(Path(raw).resolve().parent / "scripts" / ".data" / "leguys_race.json")])
         try:
+            LOGGER.info("Starting race editor: %s", editor)
             subprocess.Popen(command, cwd=str(editor.parent))
         except OSError as exc:
+            LOGGER.exception("Could not start race editor")
             messagebox.showerror("Race Editor could not start", str(exc))
 
     def _selected(self) -> Path | None:
@@ -199,8 +247,10 @@ class Installer(tk.Tk):
             else:
                 install_note = f" Fresh install target: {runner_dir / MOD_RELATIVE}"
             self.status.set(f"Runner: {exe}\n{detail} {build_note}{install_note}")
+            LOGGER.info("Setup check passed for %s (%s)", exe, detect_target(exe))
             return True
         self.status.set(f"Runner: {exe}\n{detail} {build_note}")
+        LOGGER.warning("Setup check failed for %s: %s", exe, detail)
         messagebox.showwarning(
             "VISE is needed",
             f"{detail}\n\nInstall VISE for this runner first, then choose this same .exe again. Le Guys will not replace loader files.",
@@ -243,12 +293,15 @@ class Installer(tk.Tk):
         exe = self._selected()
         if exe is None:
             return
+        LOGGER.info("Install/update requested for runner %s", exe)
         ok, detail = find_vise(exe.parent)
         if not ok:
+            LOGGER.warning("Install stopped because VISE was not found: %s", detail)
             self._check()
             return
         source = payload_path()
         if not source.is_file():
+            LOGGER.error("Installer payload missing: %s", source)
             messagebox.showerror("Installer package incomplete", f"Le Guys payload is missing:\n{source}\n\nRe-download the complete installer package.")
             return
 
@@ -267,6 +320,7 @@ class Installer(tk.Tk):
             f"{saved_data_note} Existing VISE and other mods are left alone. Continue?"
         )
         if not messagebox.askyesno("Confirm Le Guys install/update", preview):
+            LOGGER.info("User cancelled install/update for %s", exe)
             return
         manifest_file.parent.mkdir(parents=True, exist_ok=True)
         backup = None
@@ -277,6 +331,7 @@ class Installer(tk.Tk):
                 old_backup = previous_manifest.get("backup")
                 if old_backup and Path(old_backup).is_file():
                     backup = Path(old_backup)
+                    LOGGER.info("Reusing existing backup: %s", backup)
                 previous_target = Path(previous_manifest.get("installed_file", ""))
                 previous_hash = previous_manifest.get("installed_sha256")
                 if previous_target == exe.parent / MOD_RELATIVE and previous_target.is_file() and previous_hash and sha256(previous_target) != previous_hash:
@@ -295,6 +350,7 @@ class Installer(tk.Tk):
             backup_dir.mkdir(parents=True, exist_ok=True)
             backup = backup_dir / f"{MOD_NAME}.original"
             shutil.copy2(target, backup)
+            LOGGER.info("Backed up existing script to %s", backup)
 
         temp_path = target.with_name(target.name + ".leguys-tmp")
         try:
@@ -310,7 +366,9 @@ class Installer(tk.Tk):
                 "installed_utc": datetime.now(timezone.utc).isoformat(),
             }
             manifest_file.write_text(json.dumps(record, indent=2), encoding="utf-8")
+            LOGGER.info("Install/update completed: target=%s manifest=%s", target, manifest_file)
         except OSError as exc:
+            LOGGER.exception("Install/update failed for %s", target)
             try:
                 temp_path.unlink(missing_ok=True)
             except OSError:
@@ -329,10 +387,12 @@ class Installer(tk.Tk):
         exe = self._selected()
         if exe is None:
             return
+        LOGGER.info("Uninstall requested for runner %s", exe)
         record_path = manifest_path(exe)
         if not record_path.is_file():
             target = exe.parent / MOD_RELATIVE
             if target.is_file() and is_leguys_script(target):
+                LOGGER.warning("Found recognized orphaned Le Guys script without manifest: %s", target)
                 data_file = exe.parent / "scripts" / ".data" / "leguys_race.json"
                 if not messagebox.askyesno(
                     "Remove leftover Le Guys files?",
@@ -346,7 +406,9 @@ class Installer(tk.Tk):
                 try:
                     target.unlink(missing_ok=True)
                     data_file.unlink(missing_ok=True)
+                    LOGGER.info("Removed recognized orphan script and route data: %s", target)
                 except OSError as exc:
+                    LOGGER.exception("Could not remove recognized orphan script: %s", target)
                     messagebox.showerror("Uninstall incomplete", f"Could not remove the leftover Le Guys files:\n{exc}")
                     return
                 messagebox.showinfo(
@@ -367,6 +429,7 @@ class Installer(tk.Tk):
             data_file = exe.parent / "scripts" / ".data" / "leguys_race.json"
             installed_hash = record.get("installed_sha256")
         except (OSError, ValueError, KeyError, TypeError) as exc:
+            LOGGER.exception("Install record is invalid: %s", record_path)
             messagebox.showerror("Install record damaged", f"Cannot safely uninstall because the install record is invalid:\n{exc}")
             return
 
@@ -376,6 +439,7 @@ class Installer(tk.Tk):
                 if backup.resolve().parent != backup_root or backup.name != f"{MOD_NAME}.original":
                     raise ValueError("The recorded backup path is outside Le Guys' own backup folder.")
             except (OSError, ValueError) as exc:
+                LOGGER.exception("Backup path failed safety check: %s", backup)
                 messagebox.showerror("Install record damaged", f"Cannot safely process the backup path:\n{exc}")
                 return
 
@@ -394,6 +458,7 @@ class Installer(tk.Tk):
             restore_note = " The non-Le Guys script that existed before installation will be restored."
         else:
             restore_note = " No prior script will be restored."
+        LOGGER.info("Uninstall inspection: target=%s edited=%s prior_leguys=%s restore_other=%s", target, bool(edited_install), backup_is_leguys, restore_backup)
 
         if not messagebox.askyesno(
             "Confirm complete uninstall",
@@ -439,6 +504,7 @@ class Installer(tk.Tk):
                 except OSError:
                     pass
         except OSError as exc:
+            LOGGER.exception("Uninstall failed for target %s", target)
             messagebox.showerror(
                 "Uninstall incomplete",
                 f"Could not finish removing Le Guys:\n{exc}\n\n"
@@ -454,6 +520,7 @@ class Installer(tk.Tk):
             + (f" The edited installed script was preserved at {recovery_file}." if edited_install else "")
             + " VISE and other mods were left alone.",
         )
+        LOGGER.info("Uninstall completed for %s", exe)
 
 if __name__ == "__main__":
     Installer().mainloop()
