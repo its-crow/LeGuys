@@ -98,3 +98,17 @@ jobs:
             Fixes complete uninstall so an older Le Guys backup is kept in recovery instead of being restored as an active script. Unrelated scripts that were present before installation are still restored.
           files: |
             dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
+
+      - name: Publish build36 release
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Publish build36'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build36
+          name: build36
+          target_commitish: ${{ github.sha }}
+          body: |
+            Le Guys build 36 for LMB 0.9.1 from Americas Launcher.
+
+            Fixes complete uninstall. Older Le Guys backups are kept out of the active scripts folder, and recognized leftover Le Guys scripts can be removed even if an older installer deleted its install record. Unrelated scripts and VISE are left alone.
+          files: |
+            dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
