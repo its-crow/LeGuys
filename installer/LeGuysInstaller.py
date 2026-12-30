@@ -331,7 +331,30 @@ class Installer(tk.Tk):
             return
         record_path = manifest_path(exe)
         if not record_path.is_file():
-            messagebox.showinfo("Le Guys not installed", "There is no Le Guys install record for this runner.")
+            target = exe.parent / MOD_RELATIVE
+            if target.is_file() and is_leguys_script(target):
+                data_file = exe.parent / "scripts" / ".data" / "leguys_race.json"
+                if not messagebox.askyesno(
+                    "Remove leftover Le Guys files?",
+                    "A Le Guys script was found for this runner, but its installer record is missing. "
+                    "This can happen if an older uninstall restored a Le Guys backup.\n\n"
+                    f"Script: {target}\n"
+                    f"Saved route data: {data_file}\n\n"
+                    "Remove the recognized Le Guys script and its route data? Other scripts and VISE will be left alone.",
+                ):
+                    return
+                try:
+                    target.unlink(missing_ok=True)
+                    data_file.unlink(missing_ok=True)
+                except OSError as exc:
+                    messagebox.showerror("Uninstall incomplete", f"Could not remove the leftover Le Guys files:\n{exc}")
+                    return
+                messagebox.showinfo(
+                    "Le Guys removed",
+                    "The recognized leftover Le Guys script and its route data were removed. Other scripts and VISE were left alone.",
+                )
+            else:
+                messagebox.showinfo("Le Guys not installed", "There is no Le Guys install record or recognized Le Guys script for this runner.")
             return
         try:
             record = json.loads(record_path.read_text(encoding="utf-8"))
