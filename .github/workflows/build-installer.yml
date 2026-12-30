@@ -84,3 +84,17 @@ jobs:
             Includes the installer and external race editor.
           files: |
             dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
+
+      - name: Publish build35 release
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Publish build35'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build35
+          name: build35
+          target_commitish: ${{ github.sha }}
+          body: |
+            Le Guys build 35 for LMB 0.9.1 from Americas Launcher.
+
+            Fixes complete uninstall so an older Le Guys backup is kept in recovery instead of being restored as an active script. Unrelated scripts that were present before installation are still restored.
+          files: |
+            dist/LeGuys-LMB-0.9.1-AmericasLauncher.zip
