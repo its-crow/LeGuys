@@ -3,16 +3,44 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
+import subprocess
+import tempfile
 import uuid
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 APPDATA = Path(os.environ.get("APPDATA", Path.home()))
 ARCHIVE = APPDATA / "LeGuys" / "races.json"
+LOG_DIR = APPDATA / "LeGuys" / "logs"
 ROUTE_PREFIX = "leguys.route.v1."
 RACE_PREFIX = "leguys.race.v1."
+
+
+def configure_logging() -> logging.Logger:
+    logger = logging.getLogger("leguys.editor")
+    logger.setLevel(logging.INFO)
+    if logger.handlers:
+        return logger
+    log_path = LOG_DIR / "editor.log"
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(log_path, maxBytes=2_000_000, backupCount=4, encoding="utf-8")
+    except OSError:
+        fallback_dir = Path(tempfile.gettempdir()) / "LeGuys" / "logs"
+        fallback_dir.mkdir(parents=True, exist_ok=True)
+        log_path = fallback_dir / "editor.log"
+        handler = RotatingFileHandler(log_path, maxBytes=2_000_000, backupCount=4, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logger.addHandler(handler)
+    logger.info("Race Editor started; log file: %s", log_path)
+    return logger
+
+
+LOGGER = configure_logging()
 
 
 def read_route(path: Path) -> list[tuple[float, float, float]]:
@@ -53,11 +81,28 @@ class RaceEditor(tk.Tk):
         self.stop_name = tk.StringVar(value="Fuel and service")
         self.stop_kind = tk.StringVar(value="Gas station")
         self.status = tk.StringVar(value="Open the VISE route data file to import the points you recorded in game.")
+        self.report_callback_exception = self._report_callback_exception
         self._build()
         self._load_archive()
         self._refresh_races()
         if storage_file and storage_file.is_file():
             self._import_route(storage_file, quiet=True)
+
+    def _report_callback_exception(self, exc, value, tb) -> None:
+        LOGGER.error("Unhandled editor UI error", exc_info=(exc, value, tb))
+        messagebox.showerror("Race Editor error", f"Something unexpected failed. Details are in:\n{LOG_DIR / 'editor.log'}")
+
+    def _open_logs(self) -> None:
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            if hasattr(os, "startfile"):
+                os.startfile(str(LOG_DIR))
+            else:
+                subprocess.Popen(["explorer", str(LOG_DIR)])
+            LOGGER.info("Opened diagnostic log folder")
+        except OSError:
+            LOGGER.exception("Could not open diagnostic log folder")
+            messagebox.showinfo("Diagnostic logs", f"Editor log: {LOG_DIR / 'editor.log'}")
 
     def _build(self) -> None:
         outer = ttk.Frame(self, padding=12)
@@ -67,6 +112,7 @@ class RaceEditor(tk.Tk):
         ttk.Button(bar, text="Open captured route…", command=self._choose_route).pack(side="left")
         ttk.Button(bar, text="Refresh from game data", command=self._refresh_from_game).pack(side="left", padx=8)
         ttk.Button(bar, text="Save race library", command=self._save_archive).pack(side="left", padx=8)
+        ttk.Button(bar, text="Open diagnostic logs", command=self._open_logs).pack(side="left", padx=8)
         ttk.Label(bar, text=f"Race library: {self.archive_file}").pack(side="left", padx=10)
 
         body = ttk.Panedwindow(outer, orient="horizontal")
@@ -142,6 +188,7 @@ class RaceEditor(tk.Tk):
                     raise ValueError("Unrecognized race library format.")
                 self.races = data["races"]
         except (OSError, ValueError, TypeError) as exc:
+            LOGGER.exception("Could not load race library %s", self.archive_file)
             messagebox.showerror("Race library could not be opened", str(exc))
             self.races = []
 
@@ -153,7 +200,9 @@ class RaceEditor(tk.Tk):
             temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             temp.replace(self.archive_file)
             self.status.set(f"Saved {len(self.races)} race(s) to {self.archive_file}")
+            LOGGER.info("Saved race library with %d races to %s", len(self.races), self.archive_file)
         except OSError as exc:
+            LOGGER.exception("Could not save race library %s", self.archive_file)
             messagebox.showerror("Save failed", str(exc))
 
     def _choose_route(self) -> None:
@@ -175,7 +224,9 @@ class RaceEditor(tk.Tk):
             self._refresh_points()
             self._refresh_stops()
             self.status.set(f"Imported {len(self.points)} saved route point(s) from {path}. The first point is the start; the last is the finish.")
+            LOGGER.info("Imported route points=%d path=%s", len(self.points), path)
         except (OSError, ValueError, TypeError) as exc:
+            LOGGER.exception("Could not import route from %s", path)
             if not quiet:
                 messagebox.showerror("Route import failed", str(exc))
 
@@ -298,6 +349,7 @@ class RaceEditor(tk.Tk):
             self.race_list.selection_clear(0, "end")
             self.race_list.selection_set("end")
         except (ValueError, OSError) as exc:
+            LOGGER.exception("Could not save new race")
             messagebox.showerror("Race not saved", str(exc))
 
     def _update_selected(self) -> None:
@@ -311,6 +363,7 @@ class RaceEditor(tk.Tk):
             self._refresh_races()
             self.race_list.selection_set(index)
         except (ValueError, OSError) as exc:
+            LOGGER.exception("Could not update selected race")
             messagebox.showerror("Race not updated", str(exc))
 
     def _delete_selected(self) -> None:
@@ -319,6 +372,7 @@ class RaceEditor(tk.Tk):
             return
         race = self.races[index]
         if messagebox.askyesno("Delete race", f"Delete '{race.get('name', 'Untitled')}' from the Le Guys race library?"):
+            LOGGER.info("Deleting race %s (%s)", race.get("name", "Untitled"), race.get("id", "unknown"))
             del self.races[index]
             self._save_archive()
             self._refresh_races()
@@ -382,12 +436,14 @@ class RaceEditor(tk.Tk):
             return
         path = Path(selected)
         if path.name.casefold() != "leguys_race.json":
+            LOGGER.warning("Rejected export target with unexpected filename: %s", path)
             messagebox.showerror("Wrong file", "Choose the VISE scripts/.data/leguys_race.json file.")
             return
         race = self.races[index]
         try:
             store = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         except (OSError, ValueError) as exc:
+            LOGGER.exception("Could not read VISE route storage %s", path)
             messagebox.showerror("Export failed", f"Could not read VISE storage:\n{exc}")
             return
         if not isinstance(store, dict):
@@ -421,15 +477,18 @@ class RaceEditor(tk.Tk):
             temp.write_text(json.dumps(store, indent=2), encoding="utf-8")
             temp.replace(path)
         except OSError as exc:
+            LOGGER.exception("Could not write VISE route storage %s", path)
             temp.unlink(missing_ok=True)
             messagebox.showerror("Export failed", str(exc))
             return
         self.storage_file = path
         self.status.set(f"Exported '{race['name']}' to VISE storage. Close the game before exporting, then hot-reload or relaunch VISE.")
+        LOGGER.info("Exported race %s (%s): points=%d stops=%d target=%s", race.get("name"), race.get("id"), len(points), len(stops), path)
         messagebox.showinfo("Race exported", self.status.get())
 
 
 def main() -> None:
+    LOGGER.info("Opening Race Editor")
     parser = argparse.ArgumentParser()
     parser.add_argument("--storage-file", type=Path)
     args = parser.parse_args()
